@@ -11,13 +11,13 @@ import types
 import unittest
 from unittest.mock import patch
 
-import cv2
 import numpy as np
 from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
+import bayer_demosaic  # noqa: E402
 import decode_palmclix  # noqa: E402
 import palmclix  # noqa: E402
 from decode_palmclix import dsc_matched, mosaic_from_clip_frame  # noqa: E402
@@ -45,12 +45,13 @@ EVENT_KEYS = {'metadata': {'model_id'},
 MIXED_RECORDS = [0x01, 0x56, 0x76, 0x43, (0x53, 3), 0x63]
 
 # Spec 1.3/2.5 written out independently of decode_palmclix.render_base: High Quality =
-# VNG, High Speed = bilinear, both followed by the 1.0 dsc-matched colour model.
-SPEC_DEMOSAIC = {'hq': cv2.COLOR_BayerGB2RGB_VNG, 'hs': cv2.COLOR_BayerGB2RGB}
+# VNG, High Speed = bilinear, both followed by the 1.0 dsc-matched colour model
+# (bayer_demosaic is OpenCV's arithmetic; tests/test_bayer_demosaic.py checks that).
+SPEC_DEMOSAIC = {'hq': 'vng', 'hs': 'bilinear'}
 
 
 def spec_base(mosaic, quality):
-    return dsc_matched(cv2.cvtColor(np.ascontiguousarray(mosaic, dtype=np.uint8), SPEC_DEMOSAIC[quality]))
+    return dsc_matched(bayer_demosaic.to_rgb(np.ascontiguousarray(mosaic, dtype=np.uint8), SPEC_DEMOSAIC[quality]))
 
 
 def mixed_payloads():
@@ -165,7 +166,8 @@ class MixedCatalogTransferTests(unittest.TestCase):
     def test_manifest_describes_the_session(self):
         m = json.loads((self.root / 'manifest.json').read_text())
         self.assertEqual(m, self.manifest)
-        self.assertEqual((m['schema'], m['app_version'], m['source']), ('palmclix-session/2', '2.0.0', 'camera'))
+        self.assertEqual((m['schema'], m['app_version'], m['source']),
+                         ('palmclix-session/2', palmclix.APP_VERSION, 'camera'))
         self.assertEqual((m['complete'], m['error'], m['model_id']), (True, None, '09 05 01 19'))
         self.assertEqual(m['catalog_records'], 6)
         self.assertEqual(m['skipped_slots'], [{'slot': 1, 'marker': '0x01',

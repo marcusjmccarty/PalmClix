@@ -43,14 +43,17 @@ def distribution_licenses(name):
         raise SystemExit(f'{name} is not installed, so its licence files cannot be bundled.')
     in_metadata, in_package = [], []
     for item in distribution.files or ():
-        if not LICENSE_FILE.match(item.name) or item.name.endswith(('.py', '.pyc')):
+        parts = item.parts
+        # Every file a wheel puts in .dist-info/licenses/ (PEP 639), whatever its name:
+        # NumPy's dragon4_LICENSE.txt, for example.
+        in_licenses = parts[0].endswith('.dist-info') and parts[1:2] == ('licenses',) and len(parts) > 2
+        if not (in_licenses or LICENSE_FILE.match(item.name)) or item.name.endswith(('.py', '.pyc')):
             continue
         path = pathlib.Path(item.locate())
         if not path.is_file():
             continue
-        parts = item.parts
         if parts[0].endswith('.dist-info'):
-            relative = parts[2:] if parts[1:2] == ('licenses',) and len(parts) > 2 else parts[1:]
+            relative = parts[2:] if in_licenses else parts[1:]
             in_metadata.append((pathlib.PurePosixPath(*relative), path))
         elif len(parts) <= 2:
             in_package.append((pathlib.PurePosixPath(*parts), path))

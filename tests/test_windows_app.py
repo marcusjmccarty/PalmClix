@@ -560,8 +560,8 @@ class CompositorTests(unittest.TestCase):
                 self.assertEqual(frame.crop(box).tobytes(), self.art.body.crop(box).tobytes())
 
     def test_multi_line_texts_are_drawn_on_one_line(self):
-        # An error event's message can carry OpenCV's multi-line text; Pillow cannot measure that.
-        message = 'None of the 3 photos could be decoded (OpenCV error:\n> in function cvtColor\r\n\t); retry'
+        # An error event's message can span several lines; Pillow cannot measure that.
+        message = 'None of the 3 photos could be decoded (decoder error:\n> in function demosaic\r\n\t); retry'
         run = core.DownloadRun('2026-11-28_13-05-09_0a1b2c', 'x.partial', demo=False)
         update = run.handle_line(core.EVENT_PREFIX + json.dumps({'event': 'error', 'message': message}))
         self.assertEqual(update['progress'], message)
@@ -909,8 +909,7 @@ class BuildCheckTests(unittest.TestCase):
                 distribution = metadata.distribution(name)
                 copied = out / f"{distribution.metadata['Name']}-{distribution.version}"
                 self.assertTrue(any(path.is_file() for path in copied.rglob('*')), name)
-            opencv = metadata.distribution('opencv-python')
-            self.assertTrue((out / f'opencv-python-{opencv.version}' / 'LICENSE-3RD-PARTY.txt').is_file())  # FFmpeg & co.
+            self.assertFalse(any(path.name.lower().startswith('opencv') for path in out.iterdir()))  # not bundled since 2.0.1
             version = '.'.join(map(str, sys.version_info[:3]))
             self.assertTrue((out / f'Python-{version}' / 'LICENSE.txt').is_file())
             self.assertIn(f'OK   licence files in {out}', printed.getvalue())
@@ -1415,9 +1414,9 @@ class PackagingTests(unittest.TestCase):
 
     def test_gui_never_imports_the_excluded_modules(self):
         # PalmClix.spec excludes cv2, numpy and usb from PalmClix.exe; the backend runs separately.
+        forbidden = {'numpy', 'cv2', 'usb', 'palmclix', 'decode_palmclix', 'sq905_decompress', 'bayer_demosaic'}
         for name in GUI_SOURCES:
-            self.assertFalse(self.imports(name) & {'numpy', 'cv2', 'usb', 'palmclix', 'decode_palmclix', 'sq905_decompress'},
-                             name)
+            self.assertFalse(self.imports(name) & forbidden, name)
         for name in ('palmclix_core.py', 'palmclix_selftest.py'):
             self.assertNotIn('tkinter', self.imports(name), name)
 
@@ -1430,7 +1429,8 @@ class PackagingTests(unittest.TestCase):
                                              if kw.arg in ('hiddenimports', 'excludes')}
         self.assertEqual(calls['gui']['excludes'], ['cv2', 'numpy', 'usb'])
         self.assertIn('PIL._tkinter_finder', calls['gui']['hiddenimports'])
-        self.assertTrue({'decode_palmclix', 'sq905_decompress', 'usb.backend.libusb1'} <= set(calls['backend']['hiddenimports']))
+        self.assertTrue({'decode_palmclix', 'sq905_decompress', 'bayer_demosaic', 'usb.backend.libusb1'}
+                        <= set(calls['backend']['hiddenimports']))
         self.assertEqual(calls['backend']['excludes'], ['tkinter'])
 
     def test_versions_agree(self):

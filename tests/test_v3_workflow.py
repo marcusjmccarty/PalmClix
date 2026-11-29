@@ -9,7 +9,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import cv2
 import numpy as np
 from PIL import Image
 
@@ -18,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 from palmclix import ProtocolError, RecordedDevice, bundled_libusb_backend, transfer
 from decode_palmclix import convert_raw, dsc_matched
+import bayer_demosaic  # noqa: E402
 from recordings import recording  # noqa: E402
 
 
@@ -65,7 +65,7 @@ class WorkflowTests(unittest.TestCase):
                 mosaic = np.ascontiguousarray(np.frombuffer(raw, np.uint8).reshape(480, 640)[::-1])
                 with Image.open(target / photo['hs']) as image:
                     hs = np.asarray(image)
-                self.assertTrue(np.array_equal(hs, dsc_matched(cv2.cvtColor(mosaic, cv2.COLOR_BayerGB2RGB))),
+                self.assertTrue(np.array_equal(hs, dsc_matched(bayer_demosaic.to_rgb(mosaic, 'bilinear'))),
                                 photo['id'])
 
     def test_full_ten_photo_replay_and_decode(self):

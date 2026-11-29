@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.1 — Without OpenCV
+- Photos are demosaiced by `bayer_demosaic.py`, a NumPy translation of the OpenCV code that 2.0.0 used (VNG for High Quality, bilinear for High Speed). Its output is byte-identical to OpenCV's: `tests/test_bayer_demosaic.py` compares it with recorded OpenCV 5.0 results, and replays of the private XP recordings give the same photos as 2.0.0.
+- Both apps no longer bundle OpenCV, so neither carries FFmpeg any more (a GPL build on macOS, an LGPL build on Windows), and both downloads are smaller. `build_app.sh` stops if the helper ever bundles OpenCV or FFmpeg files again.
+- `NOTICE.md` and `LICENSES` describe the demosaicing code's origin (OpenCV's BSD-style license and the Apache License 2.0). The GPL-3.0 and LGPL-3.0 texts, which only FFmpeg needed, are gone.
+
 ## 2.0.0 — Back to the original
 - Both apps read the camera catalog the way the original software does. Compressed (`0x76`/`0x63`), 320×240 (`0x43`), other SQ905 sizes (`0x41`/`0x61`/`0x42`/`0x62`) and video clips (`0x53`/`0x52`/`0x72`) are downloaded and decoded. Markers the original ignores (such as `0x01`) are skipped wherever they appear, and the download stops before formats whose data layout is unconfirmed. 1.x aborted the whole import on any of these. Only `0x56` has been verified with a real camera so far.
 - The Edit image button opens the original ImageProcess editor (Brightness, Contrast, High Quality / High Speed, Default, OK) with the original DLL's pixel arithmetic and a live thumbnail preview. Its settings apply to every photo.

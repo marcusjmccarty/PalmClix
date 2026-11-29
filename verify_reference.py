@@ -7,8 +7,8 @@ frame 1 was used to train the provided matrix. Frames 7 and 8 were not.
 from pathlib import Path
 import sys
 import numpy as np
-import cv2
 from PIL import Image
+import bayer_demosaic
 from decode_palmclix import DEFAULT_MATRIX
 
 root = Path(__file__).resolve().parent
@@ -30,7 +30,7 @@ for i, filename in refs.items():
     else:
         print('Missing reference_raw; run palmclix.py --simulate reference_capture.pcap --output reference_raw')
         sys.exit(2)
-    decoded = cv2.cvtColor(np.ascontiguousarray(mosaic[::-1,:]), cv2.COLOR_BayerGB2RGB)
+    decoded = bayer_demosaic.to_rgb(np.ascontiguousarray(mosaic[::-1,:]), 'bilinear')
     output = np.clip(decoded.astype(np.float32) @ DEFAULT_MATRIX[:3].astype(np.float32) + DEFAULT_MATRIX[3].astype(np.float32),0,255)
     target = np.asarray(Image.open(filename).convert('RGB')).astype(np.float32)
     mae = np.abs(output-target).mean()

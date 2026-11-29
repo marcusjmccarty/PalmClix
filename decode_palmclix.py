@@ -18,10 +18,10 @@ import math
 import struct
 from pathlib import Path
 
-import cv2
 import numpy as np
 from PIL import Image
 
+import bayer_demosaic
 from sq905_decompress import decompress_still
 
 DEFAULT_MATRIX = np.array([
@@ -49,7 +49,8 @@ DSC_MATCHED_COEFFICIENTS = np.array([
 
 # Demosaic used for each Image Process quality mode (spec 1.3): High Quality is
 # the 1.0 dsc-matched VNG pipeline, High Speed is bilinear with the same colour.
-QUALITY_DEMOSAIC = {'hq': cv2.COLOR_BayerGB2RGB_VNG, 'hs': cv2.COLOR_BayerGB2RGB}
+# bayer_demosaic gives exactly OpenCV's COLOR_BayerGB2RGB_VNG and COLOR_BayerGB2RGB.
+QUALITY_DEMOSAIC = {'hq': 'vng', 'hs': 'bilinear'}
 
 
 def decode_mosaic(path, *, profile='dsc-matched'):
@@ -60,9 +61,9 @@ def decode_mosaic(path, *, profile='dsc-matched'):
     if profile == 'dsc-matched':
         # VNG demosaicing scored marginally better against the independent DSC
         # reference exports than bilinear demosaicing.
-        return cv2.cvtColor(oriented, cv2.COLOR_BayerGB2RGB_VNG)
+        return bayer_demosaic.to_rgb(oriented, 'vng')
     if profile == 'legacy':
-        return cv2.cvtColor(oriented, cv2.COLOR_BayerGB2RGB)
+        return bayer_demosaic.to_rgb(oriented, 'bilinear')
     raise ValueError(f'Unsupported color profile {profile!r}')
 
 
@@ -155,7 +156,7 @@ def demosaic(mosaic, quality='hq'):
     """'hq' = VNG (High Quality Mode), 'hs' = bilinear (High Speed Mode)."""
     if quality not in QUALITY_DEMOSAIC:
         raise ValueError(f'Unknown quality {quality!r}; expected hq or hs')
-    return cv2.cvtColor(np.ascontiguousarray(mosaic, dtype=np.uint8), QUALITY_DEMOSAIC[quality])
+    return bayer_demosaic.to_rgb(np.ascontiguousarray(mosaic, dtype=np.uint8), QUALITY_DEMOSAIC[quality])
 
 
 def render_base(mosaic, quality='hq'):

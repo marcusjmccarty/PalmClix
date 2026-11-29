@@ -39,7 +39,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.0.1"
 IS_WINDOWS = os.name == "nt"
 
 # ---------------------------------------------------------------------------
@@ -1567,7 +1567,7 @@ def _text_top(font, top: int, height: int) -> int:
 
 def draw_status_line(frame, text: str, x: int, top: int, width: int, font):
     """White text with a black 1-pixel outline, centred in a 20-pixel line. Line breaks
-    (a backend error can carry OpenCV's multi-line text) become spaces: Pillow cannot
+    (a backend error can carry a multi-line message) become spaces: Pillow cannot
     measure multi-line text, and the line has room for one row only."""
     draw = ImageDraw.Draw(frame)
     text = _fit(draw, " ".join(str(text).split()), font, width - 4)

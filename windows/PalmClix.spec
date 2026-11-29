@@ -26,7 +26,7 @@ backend = Analysis(
     [os.path.join(ROOT, "palmclix.py")],
     pathex=[ROOT],
     binaries=[(LIBUSB, ".")],
-    hiddenimports=["decode_palmclix", "sq905_decompress", "usb.backend.libusb1"],
+    hiddenimports=["decode_palmclix", "sq905_decompress", "bayer_demosaic", "usb.backend.libusb1"],
     excludes=["tkinter"],
 )
 

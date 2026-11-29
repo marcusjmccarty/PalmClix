@@ -1,4 +1,4 @@
-PalmClix for Windows 2.0.0
+PalmClix for Windows 2.0.1
 ==========================
 
 The original PalmClix keychain camera software (MyDSC, 2002), rebuilt for
@@ -87,10 +87,12 @@ CREDITS AND LICENCES
   libgphoto2's SQ905 driver code, (c) 2003 Theodore Kilgore, licensed under
   the GNU LGPL 2.1 or later. libusb-1.0.dll (libusb 1.0.27, (c) 2001 Johannes
   Erdfelt and other libusb authors) is included unmodified under the GNU LGPL
-  2.1 or later. The LICENSES folder next to PalmClix.exe holds the GNU
-  licence texts and, in LICENSES\third-party, the licence files of Python
-  and the Python packages in the _internal folder (Pillow, NumPy, OpenCV,
-  PyUSB) and of PyInstaller, whose bootloader starts both programs.
+  2.1 or later. The colour conversion is a NumPy translation of OpenCV's
+  demosaicing code (OpenCV's BSD-style licence and the Apache License 2.0).
+  The LICENSES folder next to PalmClix.exe holds these licence texts and, in
+  LICENSES\third-party, the licence files of Python and the Python packages
+  in the _internal folder (Pillow, NumPy, PyUSB) and of PyInstaller, whose
+  bootloader starts both programs.
   NOTICE.md, also next to PalmClix.exe, describes these third-party
   components. The source code, with everything needed to rebuild these
   programs, is at

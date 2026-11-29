@@ -28,8 +28,8 @@ if [[ -n "$DEMO_CHOICE" ]]; then
 fi
 cd "$(dirname "$0")"
 ROOT="$PWD"
-VERSION="2.0.0"
-BUILD_NUMBER="2000"
+VERSION="2.0.1"
+BUILD_NUMBER="2001"
 # The oldest macOS the app declares (LSMinimumSystemVersion): the system the
 # release is built and tested on, raised below to whatever the bundled binaries need.
 RELEASE_MIN_MACOS="15.0"
@@ -39,7 +39,7 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 command -v swift >/dev/null || { echo 'Swift missing: install Xcode Command Line Tools (xcode-select --install)' >&2; exit 1; }
-for notice in NOTICE.md LICENSES/LGPL-2.1.txt; do
+for notice in NOTICE.md LICENSES/LGPL-2.1.txt LICENSES/OpenCV-demosaicing.txt LICENSES/Apache-2.0.txt; do
   [[ -f "$ROOT/$notice" ]] || { echo "$notice is missing: the app must ship with its third-party notices." >&2; exit 1; }
 done
 command -v brew >/dev/null || { echo 'Homebrew missing: install from https://brew.sh' >&2; exit 1; }
@@ -84,6 +84,7 @@ echo '1/5 Building the embedded USB/photo helper…'
   --paths "$ROOT" \
   --hidden-import decode_palmclix \
   --hidden-import sq905_decompress \
+  --hidden-import bayer_demosaic \
   --exclude-module readline \
   --add-binary "$LIBUSB:." \
   --distpath "$ROOT/.build-app-dist" \
@@ -92,6 +93,17 @@ echo '1/5 Building the embedded USB/photo helper…'
   "$ROOT/palmclix.py"
 HELPER="$ROOT/.build-app-dist/palmclix_backend/palmclix_backend"
 [[ -x "$HELPER" ]] || { echo 'PyInstaller helper missing.' >&2; exit 1; }
+# Since 2.0.1 the helper needs no OpenCV, and with it no FFmpeg (GPL in OpenCV's macOS wheel).
+# FFmpeg's own library names only: Pillow legitimately bundles libavif (AVIF images).
+UNWANTED="$(find "$ROOT/.build-app-dist/palmclix_backend" \( -iname 'cv2*' -o -iname '*opencv*' \
+  -o -iname 'libavcodec*' -o -iname 'libavformat*' -o -iname 'libavutil*' -o -iname 'libavdevice*' \
+  -o -iname 'libavfilter*' -o -iname 'libswscale*' -o -iname 'libswresample*' -o -iname 'libpostproc*' \
+  -o -iname 'libx264*' -o -iname 'libx265*' \) -print | sed -n '1,5p')"   # sed reads to the end: no SIGPIPE under pipefail
+if [[ -n "$UNWANTED" ]]; then
+  echo 'The helper bundles OpenCV or FFmpeg files, which PalmClix no longer uses:' >&2
+  echo "$UNWANTED" >&2
+  exit 1
+fi
 
 echo '2/5 Testing the bundled helper against recorded camera sessions…'
 SMOKE="$(mktemp -d "${TMPDIR:-/tmp}/palmclix-offline.XXXXXX")"

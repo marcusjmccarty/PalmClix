@@ -35,7 +35,7 @@ except ImportError:  # Windows
     fcntl = None
     import msvcrt
 
-APP_VERSION = '2.0.0'
+APP_VERSION = '2.0.1'
 SESSION_SCHEMA = 'palmclix-session/2'
 VID, PID, ENDPOINT = 0x2770, 0x9120, 0x81
 ZADIG_HINT = 'On Windows, install the WinUSB driver for the camera with Zadig (see README).'

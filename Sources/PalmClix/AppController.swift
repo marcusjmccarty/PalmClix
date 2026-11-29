@@ -5,7 +5,7 @@ import AppKit
 /// USB is handled by the external Python/libusb helper; this UI never sends
 /// camera commands itself.
 final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation {
-    static let version = "2.0.0"
+    static let version = "2.0.1"
     static let lastSavedFolderKey = "PalmClixLastSavedFolder"
     static let saveDirectoryKey = "PalmClixSaveDirectory"
 

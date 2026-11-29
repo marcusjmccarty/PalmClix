@@ -9,7 +9,7 @@ A revival of the original **PalmClix** keychain-camera software (MyDSC, 2002) fo
 | Downloaded photos are kept in | `~/Library/Application Support/PalmClix` | `%LOCALAPPDATA%\PalmClix` |
 | Requires | macOS 15 or later, Apple Silicon | Windows 10/11, 64-bit, plus a one-time WinUSB driver install |
 
-Both apps share the same read-only USB and photo-decoding backend (`palmclix.py`, `decode_palmclix.py` and `sq905_decompress.py`), which runs as a separate helper program inside each app.
+Both apps share the same read-only USB and photo-decoding backend (`palmclix.py`, `decode_palmclix.py`, `bayer_demosaic.py` and `sq905_decompress.py`), which runs as a separate helper program inside each app.
 
 ## What's new in 2.0
 
@@ -44,7 +44,7 @@ Or remove the download quarantine flag in Terminal:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/PalmClix.app
-xattr -dr com.apple.quarantine ~/Downloads/PalmClix-2.0.0   # the unzipped source folder
+xattr -dr com.apple.quarantine ~/Downloads/PalmClix-2.0.1   # the unzipped source folder
 ```
 
 On macOS 14 and earlier you can instead right-click the item and choose **Open**. macOS 15 removed that shortcut.
@@ -123,7 +123,7 @@ The camera stores photos like a tape, so PalmClix reads them in order. It never 
 
 ### Color processing
 
-Both quality modes demosaic with OpenCV (High Quality with VNG, High Speed with bilinear interpolation) and then apply the **DSC-matched** color model, a quadratic fit to ten original Windows DSC BMP/raw pairs. In leave-one-photo-out tests it cut mean per-channel error from 16.84 to 8.20 (0–255 scale); see `COLOR_VALIDATION.json`. This is an empirical approximation of the proprietary pipeline. Brightness and contrast from Edit image use the original software's exact arithmetic on top of it.
+Both quality modes demosaic the camera's raw data with OpenCV's algorithms (High Quality with VNG, High Speed with bilinear interpolation), which `bayer_demosaic.py` reimplements in NumPy with byte-identical results, and then apply the **DSC-matched** color model, a quadratic fit to ten original Windows DSC BMP/raw pairs. In leave-one-photo-out tests it cut mean per-channel error from 16.84 to 8.20 (0–255 scale); see `COLOR_VALIDATION.json`. This is an empirical approximation of the proprietary pipeline. Brightness and contrast from Edit image use the original software's exact arithmetic on top of it.
 
 ### The mysterious eighth photograph
 
@@ -146,7 +146,7 @@ After a power loss, the camera catalog showed eight occupied slots: an unexplain
 open PalmClix.app
 ```
 
-`build_app.sh` packages the USB/photo helper with its own Python and libusb, generates synthetic camera recordings with `tools/make_synthetic_captures.py` and replays them through the packaged helper, bundles the synthetic offline demo, refuses to finish if any bundled binary links to a library outside the app, and applies an ad-hoc signature (not Apple notarization). It also writes `dist/PalmClix-2.0.0-macOS-arm64.zip`. Afterwards, run `tools/check_portable.sh` to test a moved copy of the finished app: signature, demo replay, self-test and interface rendering. The app runs on the macOS version it was built on and later.
+`build_app.sh` packages the USB/photo helper with its own Python and libusb, generates synthetic camera recordings with `tools/make_synthetic_captures.py` and replays them through the packaged helper, bundles the synthetic offline demo, refuses to finish if any bundled binary links to a library outside the app, and applies an ad-hoc signature (not Apple notarization). It also writes `dist/PalmClix-2.0.1-macOS-arm64.zip`. Afterwards, run `tools/check_portable.sh` to test a moved copy of the finished app: signature, demo replay, self-test and interface rendering. The app runs on the macOS version it was built on and later.
 
 To bundle a USB recording of your own as the offline demo instead, run `PALMCLIX_DEMO_CAPTURE=/path/to/recording.pcap ./build_app.sh`. The app then contains that recording's photos, so think twice before sharing it.
 
@@ -211,7 +211,8 @@ The tests need no camera and no private data. `tests/synthetic_camera.py` and `t
 
 - The compressed-photo decoder (`sq905_decompress.py`) is a Python port of libgphoto2's [SQ905 driver](https://github.com/gphoto/libgphoto2/tree/master/camlibs/sq905) code, © 2003 Theodore Kilgore, and is licensed under the GNU LGPL 2.1 or later ([LICENSES/LGPL-2.1.txt](LICENSES/LGPL-2.1.txt)). The test-only encoder `tests/sq905_encoder.py` is derived from the same code under the same license. The SQ905 protocol and catalog formats were cross-checked against libgphoto2's driver and the original software.
 - Both apps bundle [libusb](https://libusb.info) (LGPL-2.1), unmodified.
+- `bayer_demosaic.py` is a NumPy translation of OpenCV's Bayer demosaicing (`modules/imgproc/src/demosaicing.cpp`) under OpenCV's BSD-style license and the Apache License 2.0 ([LICENSES/OpenCV-demosaicing.txt](LICENSES/OpenCV-demosaicing.txt), [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)). Since 2.0.1 the apps do not include OpenCV itself.
 - The color model is an empirical fit to the original software's output, not a copy of its proprietary `SQDLL.dll`. The ImageProcess editor reproduces that DLL's brightness and contrast arithmetic; no SQDLL code is included.
-- [NOTICE.md](NOTICE.md) lists these and the other bundled components (the Python runtime, NumPy, OpenCV and the FFmpeg libraries it bundles, Pillow, PyUSB, PyInstaller) and their licenses. Both apps include `NOTICE.md` and the `LICENSES` folder.
+- [NOTICE.md](NOTICE.md) lists these and the other bundled components (the Python runtime, NumPy, Pillow, PyUSB, PyInstaller) and their licenses. Both apps include `NOTICE.md` and the `LICENSES` folder.
 - **The camera-interface artwork is from the original PalmClix software and remains the property of its respective owners.** It is included only to preserve the look of this discontinued product. Rights holders who want it removed can open an issue.
 - PalmClix is a trademark of its respective owner. This project is not affiliated with or endorsed by the original manufacturer.

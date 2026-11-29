@@ -12,12 +12,12 @@ import pathlib
 import sys
 import tempfile
 
-import cv2
 import numpy as np
 from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+import bayer_demosaic
 from palmclix import RecordedDevice, transfer
 from decode_palmclix import DEFAULT_MATRIX, DSC_MATCHED_COEFFICIENTS
 
@@ -52,8 +52,8 @@ def run():
             raw = np.frombuffer((tmp/label/'entries'/f'E{number:03d}.bin').read_bytes(),
                                 dtype=np.uint8).reshape(480, 640)
             oriented = np.ascontiguousarray(raw[::-1])
-            rgb = cv2.cvtColor(oriented, cv2.COLOR_BayerGB2RGB_VNG)
-            legacy_rgb = cv2.cvtColor(oriented, cv2.COLOR_BayerGB2RGB)
+            rgb = bayer_demosaic.to_rgb(oriented, 'vng')
+            legacy_rgb = bayer_demosaic.to_rgb(oriented, 'bilinear')
             truth = np.array(Image.open(ROOT/'reference_bmps'/basename).convert('RGB'))
             assert rgb.shape == truth.shape == (480, 640, 3)
             x, y = features(rgb), truth.reshape(-1,3).astype(np.float64)

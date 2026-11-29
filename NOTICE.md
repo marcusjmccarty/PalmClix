@@ -46,6 +46,28 @@ in `PalmClix.app/Contents/Resources/`, on Windows next to `PalmClix.exe`.
 - **Source code:** https://github.com/libusb/libusb (every version is tagged,
   for example `v1.0.27`, and its release page has the source archives).
 
+## Bayer demosaicing (BSD-3-Clause and Apache-2.0)
+
+- **File:** `bayer_demosaic.py`, which is built into the USB/photo helper of
+  both apps. It turns the camera's raw mosaic into color (VNG for High
+  Quality, bilinear for High Speed) and gives exactly the images that OpenCV's
+  `cvtColor` gave in PalmClix 2.0.0. Since 2.0.1 the apps include neither
+  OpenCV nor the FFmpeg libraries its packages bundled (a GPL build on macOS,
+  an LGPL build on Windows).
+- **Derived from:** OpenCV's `modules/imgproc/src/demosaicing.cpp`
+  (https://github.com/opencv/opencv), functions `Bayer2RGB_` and
+  `Bayer2RGB_VNG_8u`, translated from C++ to Python and NumPy by the
+  PalmClix contributors in 2026.
+- **Copyright:** © 2000-2008 Intel Corporation; © 2009-2010 Willow Garage
+  Inc.; © 2014 Itseez Inc.; © 2002 MD-Mathematische Dienste GmbH (the
+  original Bayer conversion code, by Dirk Schaefer); and the other OpenCV
+  contributors.
+- **License:** the two BSD-style licenses in the header of OpenCV's
+  `demosaicing.cpp` (OpenCV's own, and MD-Mathematische Dienste's for the
+  original Bayer code), reproduced in `LICENSES/OpenCV-demosaicing.txt`.
+  OpenCV's later changes are under the Apache License, version 2.0:
+  `LICENSES/Apache-2.0.txt`.
+
 ## Runtime components bundled by PyInstaller
 
 The USB/photo helper inside both apps (`palmclix_backend`) and the Windows
@@ -57,57 +79,23 @@ include:
   (https://docs.python.org/3/license.html).
 - **NumPy**: BSD-3-Clause. NumPy's binary packages also bundle libraries such
   as OpenBLAS, each under its own license (https://numpy.org).
-- **OpenCV** (the `opencv-python` package): Apache-2.0 for OpenCV and MIT for
-  the packaging. Its binary packages also bundle FFmpeg and other libraries,
-  which the package's `LICENSE-3RD-PARTY.txt` lists
-  (https://github.com/opencv/opencv-python). The FFmpeg build differs between
-  the two apps. Windows: OpenCV's own FFmpeg build without GPL components
-  (`opencv_videoio_ffmpeg…_64.dll`), under the LGPL-2.1-or-later. macOS: an
-  FFmpeg built with GPL options, under the GPL-3.0-or-later; see the next
-  section.
 - **Pillow**: MIT-CMU. Its binary packages also bundle image libraries such as
   libjpeg-turbo, libpng, zlib and FreeType, each under its own license, which
   Pillow's `LICENSE` lists (https://python-pillow.org).
 - **PyUSB**: BSD-3-Clause (https://github.com/pyusb/pyusb).
 - **Tcl/Tk**, through Python's `tkinter` (Windows app only): the Tcl/Tk
   license, a BSD-style license (https://www.tcl-lang.org).
-- **PyInstaller bootloader**: GPL-2.0-or-later with the PyInstaller bootloader
-  exception, which places no restrictions on distributing the programs bundled
-  with it (https://pyinstaller.org).
+- **PyInstaller**: the bootloader and its loader modules are under
+  GPL-2.0-or-later with the PyInstaller bootloader exception, which places no
+  restrictions on distributing the programs bundled with it. The run-time
+  hooks embedded in these programs, from PyInstaller and from
+  pyinstaller-hooks-contrib (for PyUSB), are under Apache-2.0
+  (`LICENSES/Apache-2.0.txt`; https://pyinstaller.org).
 
 Each build contains the versions installed on the machine that made it;
 `requirements.txt` gives the minimum versions of the Python packages. Each
 project's own license files name its copyright holders and the libraries it
 bundles.
-
-## FFmpeg in the macOS app (GPL-3.0-or-later)
-
-- **Use:** on macOS, OpenCV links FFmpeg's libraries (`libavcodec`,
-  `libavformat`, `libavutil`, `libswscale` and the libraries they load), so
-  the `opencv-python` package bundles them, and the macOS app carries them
-  inside `PalmClix.app/Contents/Resources/BackendRuntime/_internal/`.
-  PalmClix uses only OpenCV's image functions, not its video functions.
-- **License:** this FFmpeg is configured with `--enable-gpl --enable-version3`,
-  and its libraries report "GPL version 3 or later": GNU General Public
-  License, version 3 or (at your option) any later version. The full text is
-  in `LICENSES/GPL-3.0.txt`. The package's `LICENSE-3RD-PARTY.txt` gives
-  FFmpeg's license as the LGPL 2.1, which is not true of these macOS
-  libraries.
-- **Included with it:** x264, x265, postproc, Rubber Band and vid.stab
-  (GPL-2.0-or-later); libraries under the LGPL-3.0-or-later
-  (`LICENSES/LGPL-3.0.txt`), for example GMP, Nettle, libidn2 and
-  libunistring, which are also available under the GPL-2.0-or-later; GnuTLS
-  and other libraries under the LGPL-2.1-or-later (`LICENSES/LGPL-2.1.txt`);
-  SRT and ZeroMQ (MPL-2.0); and libraries under permissive licenses.
-- **Source code:** FFmpeg: https://ffmpeg.org/releases/. The libraries'
-  built-in configuration names the FFmpeg version and Homebrew build they
-  come from (for example `--prefix=/opt/homebrew/Cellar/ffmpeg/7.1.1_3`).
-  Homebrew's build recipe, with its options and dependencies, is
-  https://github.com/Homebrew/homebrew-core/blob/master/Formula/f/ffmpeg.rb
-  (its history holds the recipes of earlier versions). x264:
-  https://code.videolan.org/videolan/x264. x265:
-  https://bitbucket.org/multicoreware/x265_git. The other libraries' sources
-  are linked from their Homebrew formulae (https://formulae.brew.sh).
 
 ## The original PalmClix software
 

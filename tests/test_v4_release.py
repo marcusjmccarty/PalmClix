@@ -10,7 +10,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
-from palmclix import RecordedDevice, ProtocolError, main, parse_catalog, transfer
+from palmclix import APP_VERSION, RecordedDevice, ProtocolError, main, parse_catalog, transfer
 from recordings import recording  # noqa: E402
 
 EVENT_KEYS = {'metadata': {'model_id'},
@@ -62,7 +62,7 @@ class ReleaseCandidateTests(unittest.TestCase):
             self.assertEqual(messages[-1], {'event': 'done', 'photos': total, 'entries': total,
                                             'output': str(root)})
             manifest = json.loads((root / 'manifest.json').read_text())
-            self.assertEqual((manifest['schema'], manifest['app_version']), ('palmclix-session/2', '2.0.0'))
+            self.assertEqual((manifest['schema'], manifest['app_version']), ('palmclix-session/2', APP_VERSION))
             self.assertEqual(len(manifest['photos']), total)
             self.assertEqual(len(list((root / 'photos').glob('*.png'))), total * 2)
             # compare real entry names: APFS is case-insensitive, so Path('Photos').exists()
