@@ -13,10 +13,10 @@ p.add_argument('capture',type=pathlib.Path)
 a=p.parse_args()
 with tempfile.TemporaryDirectory(prefix='palmclix-7photo-replay-') as td:
     device=RecordedDevice(a.capture)
-    count=transfer(device, 'auto', pathlib.Path(td)/'out', fmt='none')
-    device.finished()
+    manifest=transfer(device, 'auto', pathlib.Path(td)/'out', source='replay', usb_complete=device.finished)
+    count=len(manifest['photos'])
     assert count==7, f'Expected 7 photos, observed {count}'
-    files=list((pathlib.Path(td)/'out').glob('PalmClix_*.pgm'))
+    files=list((pathlib.Path(td)/'out'/'entries').glob('E*.bin'))
     assert len(files)==7
     print(f'PASS: {count} photos; initial read marker 0x{device.catalog_marker:02x}; '
           'all USB requests/replies matched; images preserved during offline test.')

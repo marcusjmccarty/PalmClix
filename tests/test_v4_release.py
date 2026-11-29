@@ -9,81 +9,122 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from palmclix import RecordedDevice, ProtocolError, transfer
+sys.path.insert(0, str(ROOT / 'tests'))
+from palmclix import RecordedDevice, ProtocolError, main, parse_catalog, transfer
+from recordings import recording  # noqa: E402
+
+EVENT_KEYS = {'metadata': {'model_id'},
+              'catalog': {'entries', 'photos', 'skipped_slots', 'unsupported_stop', 'total_bytes', 'markers'},
+              'stage': {'stage'},
+              'chunk': {'entry', 'total_entries', 'completed_bytes', 'total_bytes'},
+              'transfer': {'index', 'total'},
+              'photo': {'index', 'total', 'id'},
+              'warning': {'message'},
+              'done': {'photos', 'entries', 'output'},
+              'error': {'message'}}
+
+
+def parse_events(text):
+    return [json.loads(line[len('PALMCLIX_EVENT '):]) for line in text.splitlines()
+            if line.startswith('PALMCLIX_EVENT ')]
 
 
 class ReleaseCandidateTests(unittest.TestCase):
-    def simulate(self, fixture, fmt):
-        if not (ROOT / fixture).exists():
-            self.skipTest('private USB recording is not included in the public repository')
+    def simulate(self, capture, skipped):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder) / 'new_import'
-            device = RecordedDevice(ROOT / fixture)
-            with contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO()):
-                total = transfer(device, 'auto', root, fmt=fmt, json_progress=True)
-                device.finished()
-            self.assertIn(total, (7, 10))
-            self.assertEqual(len(list((root / 'Raw').glob('*.pgm'))), total)
-            messages = []
-            for line in output.getvalue().splitlines():
-                if line.startswith('PALMCLIX_EVENT '):
-                    messages.append(json.loads(line[len('PALMCLIX_EVENT '):]))
+            with contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO()) as err:
+                code = main(['--simulate', str(capture), '--json-progress', '--output', str(root)])
+            self.assertEqual(code, 0, err.getvalue())
+            self.assertIn('PASS: Full USB transfer sequence matches recorded XP session.', err.getvalue())
+            messages = parse_events(output.getvalue())
+            for message in messages:
+                self.assertEqual(set(message) - {'event'}, EVENT_KEYS[message['event']], message)
+            catalog = next(m for m in messages if m['event'] == 'catalog')
+            total = catalog['entries']
+            self.assertEqual(catalog, {'event': 'catalog', 'entries': total, 'photos': total,
+                                       'skipped_slots': skipped, 'unsupported_stop': False,
+                                       'total_bytes': total * 307200, 'markers': ['0x56'] * total})
+            self.assertEqual(messages[0], {'event': 'metadata', 'model_id': '09 05 01 19'})
             chunks = [m for m in messages if m['event'] == 'chunk']
             self.assertEqual(len(chunks), total * 10)
-            self.assertEqual([m['completed_chunks'] for m in chunks], list(range(1, total * 10 + 1)))
+            sizes = ([32768] * 9 + [12288]) * total
+            self.assertEqual([m['completed_bytes'] for m in chunks],
+                             [sum(sizes[:i + 1]) for i in range(len(sizes))])
+            self.assertEqual([m['entry'] for m in chunks], [i // 10 + 1 for i in range(total * 10)])
             stages = [m['stage'] for m in messages if m['event'] == 'stage']
-            self.assertEqual(stages, (['transfer'] if fmt == 'none' else ['transfer', 'decode']))
-            self.assertEqual(messages[-1]['event'], 'done')
-            manifest_path = root / 'Protocol' / 'import_manifest.json'
-            self.assertTrue(manifest_path.exists())
-            manifest = json.loads(manifest_path.read_text())
-            self.assertEqual(manifest['app_version'], '1.0.0')
-            self.assertEqual(manifest['valid_photos'], total)
-            self.assertEqual(len(manifest['images']), total)
-            if fmt != 'none':
-                extensions = ['png', 'jpg'] if fmt == 'both' else ['png' if fmt == 'png' else 'jpg']
-                for ext in extensions:
-                    self.assertEqual(len(list((root / 'Photos').glob('*.' + ext))), total)
-                for record in manifest['images']:
-                    self.assertEqual(len(record['photo_sha256']), len(extensions))
-                    for ext in extensions:
-                        self.assertEqual(len(record['photo_sha256'][ext]), 64)
-            else:
-                self.assertEqual(len(list(root.glob('*.pgm'))), total)
+            self.assertEqual(stages, ['transfer', 'decode'])
+            self.assertEqual([m['index'] for m in messages if m['event'] == 'transfer'], list(range(1, total + 1)))
+            photos = [m for m in messages if m['event'] == 'photo']
+            self.assertEqual([(m['index'], m['total'], m['id']) for m in photos],
+                             [(i, total, f'P{i:03d}') for i in range(1, total + 1)])
+            self.assertEqual(len([m for m in messages if m['event'] == 'warning']), skipped)
+            self.assertEqual(messages[-1], {'event': 'done', 'photos': total, 'entries': total,
+                                            'output': str(root)})
+            manifest = json.loads((root / 'manifest.json').read_text())
+            self.assertEqual((manifest['schema'], manifest['app_version']), ('palmclix-session/2', '2.0.0'))
+            self.assertEqual(len(manifest['photos']), total)
+            self.assertEqual(len(list((root / 'photos').glob('*.png'))), total * 2)
+            # compare real entry names: APFS is case-insensitive, so Path('Photos').exists()
+            # would be true merely because photos/ exists
+            self.assertEqual(sorted(p.name for p in root.iterdir()),
+                             ['catalog.bin', 'entries', 'manifest.json', 'photos'])
             return total
 
-    def test_ten_photo_both_formats(self):
-        self.assertEqual(self.simulate('reference_capture.pcap', 'both'), 10)
+    def test_ten_photo_json_progress(self):
+        self.assertEqual(self.simulate(recording('ten'), 0), 10)
 
-    def test_seven_photo_both_formats(self):
-        self.assertEqual(self.simulate('tests/fixtures/seven_photo_capture.pcap', 'both'), 7)
-
-    def test_ten_photo_png_progress(self):
-        self.assertEqual(self.simulate('reference_capture.pcap', 'png'), 10)
-
-    def test_seven_photo_jpeg_progress(self):
-        self.assertEqual(self.simulate('tests/fixtures/seven_photo_capture.pcap', 'jpeg'), 7)
+    def test_seven_photo_json_progress(self):
+        self.assertEqual(self.simulate(recording('seven'), 1), 7)
 
     def test_previous_import_not_overwritten(self):
-        if not (ROOT / 'reference_capture.pcap').exists():
-            self.skipTest('private USB recording is not included in the public repository')
         with tempfile.TemporaryDirectory() as folder:
             destination = pathlib.Path(folder) / 'import'
             destination.mkdir()
             precious = destination / 'PalmClix_01.png'
             precious.write_bytes(b'MY-ORIGINAL')
+            device = RecordedDevice(recording('ten'))
             with self.assertRaisesRegex(ProtocolError, 'not empty'):
-                transfer(RecordedDevice(ROOT / 'reference_capture.pcap'), 'auto', destination, fmt='both')
+                transfer(device, 'auto', destination)
+            self.assertEqual(device.pos, 0)          # refused before any USB command
+            self.assertEqual(precious.read_bytes(), b'MY-ORIGINAL')
+            self.assertEqual(sorted(p.name for p in destination.iterdir()), ['PalmClix_01.png'])
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                code = main(['--simulate', str(recording('ten')), '--json-progress',
+                             '--output', str(destination)])
+            self.assertEqual(code, 1)
+            events = parse_events(out.getvalue())
+            self.assertEqual([e['event'] for e in events], ['error'])
+            self.assertIn('not empty', events[0]['message'])
             self.assertEqual(precious.read_bytes(), b'MY-ORIGINAL')
 
-    def test_unknown_catalog_type_fails_before_frame_stream(self):
-        with tempfile.TemporaryDirectory() as folder:
-            # Invalid catalog marker must be rejected before any image stream commands.
-            data = bytearray((ROOT / 'tests/fixtures/after_power_loss_catalog.bin').read_bytes())
-            data[16] = 0x7e
-            from palmclix import parse_catalog
-            with self.assertRaisesRegex(ProtocolError, 'unsupported'):
-                parse_catalog(bytes(data))
+    def test_unknown_catalog_type_is_skipped_not_read(self):
+        # 1.0 refused the whole camera here; the original software skips the slot.
+        data = bytearray((ROOT / 'tests/fixtures/after_power_loss_catalog.bin').read_bytes())
+        data[16] = 0x7e
+        plan = parse_catalog(bytes(data))
+        self.assertEqual([s['slot'] for s in plan.skipped_slots], [1, 2])
+        self.assertEqual([e['catalog_slot'] for e in plan], list(range(3, 9)))
+
+    def test_removed_1_0_options_are_rejected(self):
+        # --output keeps any session out of the checkout, should the option ever be accepted
+        with tempfile.TemporaryDirectory() as temporary:
+            for option in (['--format', 'png'], ['--profile', 'legacy']):
+                with self.subTest(option=option), self.assertRaises(SystemExit), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    main(['--simulate', str(recording('ten')), '--output', str(pathlib.Path(temporary) / 'session'),
+                          *option])
+
+    def test_catalog_and_forensics_modes(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(['--catalog', str(ROOT / 'tests/fixtures/after_power_loss_catalog.bin')]), 0)
+        text = out.getvalue()
+        self.assertIn('8 records; 7 entries to download (7 photos, 2150400 bytes)', text)
+        self.assertIn('catalog slot 1: marker 0x01 skipped', text)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(['--forensics', str(ROOT / 'tests/fixtures/after_power_loss_catalog.bin')]), 0)
+        report = json.loads(out.getvalue())
+        self.assertEqual(report['download_plan']['photos'], 7)
 
 
 if __name__ == '__main__':

@@ -1,4 +1,7 @@
-"""New release regression coverage. No device is accessed by these tests."""
+"""Release regression coverage: both recorded XP sessions, end to end. No device is accessed."""
+import contextlib
+import hashlib
+import io
 import json
 import pathlib
 import sys
@@ -6,38 +9,70 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import cv2
+import numpy as np
+from PIL import Image
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'tests'))
 from palmclix import ProtocolError, RecordedDevice, bundled_libusb_backend, transfer
+from decode_palmclix import convert_raw, dsc_matched
+from recordings import recording  # noqa: E402
 
 
 class WorkflowTests(unittest.TestCase):
     def run_capture(self, path, wanted, skipped):
-        if not pathlib.Path(path).exists():
-            self.skipTest('private USB recording is not included in the public repository')
         with tempfile.TemporaryDirectory() as temporary:
             target = pathlib.Path(temporary) / 'import'
             camera = RecordedDevice(path)
-            count = transfer(camera, 'auto', target, fmt='png')
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                manifest = transfer(camera, 'auto', target, source='replay', usb_complete=camera.finished)
             camera.finished()
-            self.assertEqual(count, wanted)
-            self.assertEqual(len(list((target / 'Raw').glob('PalmClix_*.pgm'))), wanted)
-            self.assertEqual(len(list((target / 'Photos').glob('PalmClix_*.png'))), wanted)
-            self.assertTrue((target / 'Photos' / 'PalmClix_01.png').stat().st_size > 1000)
-            catalog = json.loads((target / 'Protocol' / 'catalog_report.json').read_text())
-            manifest = json.loads((target / 'Protocol' / 'import_manifest.json').read_text())
-            self.assertEqual(catalog['valid_photos'], wanted)
-            self.assertEqual(catalog['occupied_slots'], wanted + skipped)
-            self.assertEqual(manifest['excluded_slots'], skipped)
-            self.assertEqual(len(manifest['images']), wanted)
-            self.assertEqual(manifest['images'][0]['catalog_slot'], skipped + 1)
-            self.assertEqual(len(manifest['images'][0]['raw_sha256']), 64)
+            self.assertEqual(len(manifest['photos']), wanted)
+            self.assertEqual(sorted(p.name for p in target.iterdir()),
+                             ['catalog.bin', 'entries', 'manifest.json', 'photos'])  # no Raw/Photos/Protocol
+            self.assertEqual(len(list((target / 'entries').glob('E*.bin'))), wanted)
+            self.assertEqual(len(list((target / 'photos').glob('P*_hq.png'))), wanted)
+            self.assertEqual(len(list((target / 'photos').glob('P*_hs.png'))), wanted)
+            self.assertTrue((target / 'photos' / 'P001_hq.png').stat().st_size > 1000)
+            saved = json.loads((target / 'manifest.json').read_text())
+            self.assertEqual(saved, manifest)
+            self.assertTrue(saved['complete'])
+            self.assertEqual(saved['source'], 'replay')
+            self.assertEqual(saved['catalog_records'], wanted + skipped)
+            self.assertEqual(len(saved['skipped_slots']), skipped)
+            self.assertEqual(saved['entries'][0]['catalog_slot'], skipped + 1)
+            for entry in saved['entries']:
+                data = (target / entry['file']).read_bytes()
+                self.assertEqual(len(data), 307200)
+                self.assertEqual(entry['sha256'], hashlib.sha256(data).hexdigest())
+            # High Quality base == the 1.0 dsc-matched conversion of the same raw frame,
+            # for every photo of the recording
+            for photo in saved['photos']:
+                raw = (target / saved['entries'][photo['entry'] - 1]['file']).read_bytes()
+                pgm = target.parent / f'{photo["id"]}.pgm'
+                pgm.write_bytes(b'P5\n640 480\n255\n' + raw)
+                with Image.open(target / photo['hq']) as image:
+                    hq = np.asarray(image)
+                self.assertTrue(np.array_equal(hq, convert_raw(pgm, 'dsc-matched')), photo['id'])
+                with Image.open(target / photo['hs']) as hs:
+                    self.assertEqual((hs.mode, hs.size), ('RGB', (640, 480)))
+            # High Speed base == bilinear demosaic of the same vertically flipped frame,
+            # then the 1.0 dsc-matched colour model (spec 1.3/2.5, written out here)
+            for photo in saved['photos']:
+                raw = (target / saved['entries'][photo['entry'] - 1]['file']).read_bytes()
+                mosaic = np.ascontiguousarray(np.frombuffer(raw, np.uint8).reshape(480, 640)[::-1])
+                with Image.open(target / photo['hs']) as image:
+                    hs = np.asarray(image)
+                self.assertTrue(np.array_equal(hs, dsc_matched(cv2.cvtColor(mosaic, cv2.COLOR_BayerGB2RGB))),
+                                photo['id'])
 
     def test_full_ten_photo_replay_and_decode(self):
-        self.run_capture(ROOT / 'reference_capture.pcap', 10, 0)
+        self.run_capture(recording('ten'), 10, 0)
 
     def test_full_seven_photo_replay_and_decode(self):
-        self.run_capture(ROOT / 'tests/fixtures/seven_photo_capture.pcap', 7, 1)
+        self.run_capture(recording('seven'), 7, 1)
 
     def test_nonpacked_mode_uses_system_libusb(self):
         with patch.object(sys, '_MEIPASS', None, create=True):

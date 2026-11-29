@@ -1,6 +1,14 @@
 # Build PalmClix for Windows (run from the repository root or this folder).
 #   powershell -ExecutionPolicy Bypass -File windows\build_windows.ps1
-# Produces windows\dist\PalmClix\ (PalmClix.exe + palmclix_backend.exe) and PalmClix-Windows.zip.
+# Produces windows\dist\PalmClix\ (PalmClix.exe, palmclix_backend.exe, _internal\,
+# Demo\, LICENSES\ with LICENSES\third-party\, NOTICE.md, README.txt) and
+# PalmClix-Windows.zip in the repository root. Every step must pass; the first
+# failure stops the build and says which step failed.
+#
+# The offline demo is a synthetic recording (colour test cards) written by
+# tools\make_synthetic_captures.py. A recording of your own is bundled instead
+# only if you set PALMCLIX_DEMO_CAPTURE=C:\path\to\capture.pcap yourself
+# (never set in CI).
 $ErrorActionPreference = "Stop"
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Root = Split-Path -Parent $Here
@@ -8,52 +16,133 @@ Set-Location $Root
 
 $LibusbVersion = "1.0.27"
 $Py = "python"
+$Dist = "$Here\dist\PalmClix"
+$Gui = "$Dist\PalmClix.exe"
+$Helper = "$Dist\palmclix_backend.exe"
+$Checks = "$Here\build_checks.py"
+$Synthetic = "$Here\build\synthetic"
+$Snapshots = "$Here\build\snapshots"
 
-Write-Host "1/6 Python environment"
-if (-not (Test-Path "$Root\.venv-win\Scripts\python.exe")) { & $Py -m venv "$Root\.venv-win" }
+function Step([string]$Text) { Write-Host ""; Write-Host "== $Text" }
+function Fail([string]$Text) { throw "BUILD FAILED: $Text" }
+
+# PalmClix.exe is a windowed program, so '&' would not wait for it: start it and
+# wait at most $GuiTimeout seconds. Its hidden flags write their results to files
+# and never show a dialog, so a run that does not end is a failure as well (an
+# error box nobody can click would otherwise hold the build for hours).
+$GuiTimeout = 600
+function Invoke-Gui([string]$Arguments) {
+  $Process = Start-Process -FilePath $Gui -ArgumentList $Arguments -PassThru
+  $null = $Process.Handle   # keeps the exit code readable after the process has ended
+  if (-not $Process.WaitForExit($GuiTimeout * 1000)) {
+    Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
+    Show-CrashLog
+    Fail "PalmClix.exe $Arguments did not finish within $GuiTimeout seconds"
+  }
+  $Process.WaitForExit()
+  return $Process.ExitCode
+}
+
+function Show-CrashLog {
+  $Crash = Join-Path $env:TEMP "PalmClix-crash.log"
+  if (Test-Path $Crash) { Get-Content $Crash | ForEach-Object { Write-Host "   $_" } }
+}
+
+Step "1/7 Python environment"
+if (-not (Test-Path "$Root\.venv-win\Scripts\python.exe")) {
+  & $Py -m venv "$Root\.venv-win"
+  if ($LASTEXITCODE -ne 0) { Fail "could not create .venv-win with '$Py' (install 64-bit Python 3.12)" }
+}
 $Venv = "$Root\.venv-win\Scripts\python.exe"
 & $Venv -m pip install --upgrade pip | Out-Null
 & $Venv -m pip install -r requirements.txt "pyinstaller>=6,<7"
-if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
+if ($LASTEXITCODE -ne 0) { Fail "pip install failed" }
 
-Write-Host "2/6 libusb $LibusbVersion"
+Step "2/7 libusb $LibusbVersion"
 $Dll = "$Here\libusb-1.0.dll"
 if (-not (Test-Path $Dll)) {
   $Archive = "$env:TEMP\libusb-$LibusbVersion.7z"
   Invoke-WebRequest "https://github.com/libusb/libusb/releases/download/v$LibusbVersion/libusb-$LibusbVersion.7z" -OutFile $Archive
   $Out = "$env:TEMP\libusb-$LibusbVersion"
   & 7z x $Archive "-o$Out" -y | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw "Could not extract libusb (is 7-Zip installed?)" }
+  if ($LASTEXITCODE -ne 0) { Fail "could not extract libusb (is 7-Zip installed?)" }
   $Found = Get-ChildItem $Out -Recurse -Filter "libusb-1.0.dll" |
     Where-Object { $_.FullName -match "MS64|x64|MinGW64" -and $_.FullName -match "dll" } |
     Select-Object -First 1
-  if (-not $Found) { throw "64-bit libusb-1.0.dll not found in the libusb archive" }
+  if (-not $Found) { Fail "64-bit libusb-1.0.dll not found in the libusb archive" }
   Write-Host "   using $($Found.FullName)"
   Copy-Item $Found.FullName $Dll
 }
 
-Write-Host "3/6 Icon"
-& $Venv -c "from PIL import Image; Image.open(r'$Root\Artwork\PalmClix_icon_1024.png').save(r'$Here\PalmClix.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+Step "3/7 Icon"
+& $Venv -B -c "from PIL import Image; Image.open(r'$Root\Artwork\PalmClix_icon_1024.png').save(r'$Here\PalmClix.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+if ($LASTEXITCODE -ne 0) { Fail "could not write PalmClix.ico" }
 
-Write-Host "4/6 Tests"
-& $Venv -m unittest discover -s tests
-if ($LASTEXITCODE -ne 0) { throw "Unit tests failed" }
+Step "4/7 Unit tests"
+& $Venv -B -m unittest discover -s tests
+if ($LASTEXITCODE -ne 0) { Fail "unit tests failed (see above)" }
 
-Write-Host "5/6 PyInstaller"
+Step "5/7 PyInstaller"
 & $Venv -m PyInstaller --noconfirm --clean --distpath "$Here\dist" --workpath "$Here\build" "$Here\PalmClix.spec"
-if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
+if ($LASTEXITCODE -ne 0) { Fail "PyInstaller failed" }
+foreach ($File in @($Gui, $Helper)) { if (-not (Test-Path $File)) { Fail "$File was not built" } }
 
-Write-Host "6/6 Smoke test + zip"
-$Helper = "$Here\dist\PalmClix\palmclix_backend.exe"
+Step "6/7 Checks of the packaged app"
+Write-Host "   palmclix_backend.exe --forensics (public catalog)"
 & $Helper --forensics "$Root\tests\fixtures\after_power_loss_catalog.bin" | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "Packaged backend failed its offline catalog test" }
-if (Test-Path "$Root\reference_capture.pcap") {
-  $Smoke = Join-Path $env:TEMP ("palmclix-smoke-" + [guid]::NewGuid())
-  & $Helper --simulate "$Root\reference_capture.pcap" --format png --output $Smoke | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw "Packaged backend replay failed" }
+if ($LASTEXITCODE -ne 0) { Fail "palmclix_backend.exe --forensics failed" }
+
+Write-Host "   synthetic recordings replayed through palmclix_backend.exe"
+if (Test-Path $Synthetic) { Remove-Item $Synthetic -Recurse -Force }
+& $Venv -B "$Root\tools\make_synthetic_captures.py" $Synthetic
+if ($LASTEXITCODE -ne 0) { Fail "tools\make_synthetic_captures.py failed" }
+$Work = Join-Path $env:TEMP ("palmclix-smoke-" + [guid]::NewGuid())
+& $Venv -B $Checks replay $Synthetic $Work $Helper
+if ($LASTEXITCODE -ne 0) { Fail "the packaged helper did not replay the synthetic recordings correctly" }
+
+Write-Host "   PalmClix.exe --self-test (on the replayed demo session)"
+$Report = Join-Path $Work "self-test.txt"
+$Code = Invoke-Gui "--self-test `"$Report`" --session `"$Work\demo`""
+if (Test-Path $Report) { Get-Content $Report | Where-Object { $_ -notmatch "^PASS" } | ForEach-Object { Write-Host "   $_" } }
+if ($Code -ne 0) { Show-CrashLog; Fail "PalmClix.exe --self-test exited with code $Code" }
+
+Write-Host "   PalmClix.exe --dump-luts against decode_palmclix"
+$Luts = Join-Path $Work "luts.json"
+$Code = Invoke-Gui "--dump-luts `"$Luts`""
+if ($Code -ne 0) { Show-CrashLog; Fail "PalmClix.exe --dump-luts exited with code $Code" }
+& $Venv -B $Checks luts $Luts
+if ($LASTEXITCODE -ne 0) { Fail "the Image Process tables of PalmClix.exe differ from decode_palmclix" }
+
+Write-Host "   PalmClix.exe --render-snapshots (windows\build\snapshots)"
+if (Test-Path $Snapshots) { Remove-Item $Snapshots -Recurse -Force }
+$Code = Invoke-Gui "--render-snapshots `"$Snapshots`" --session `"$Work\demo`""
+if ($Code -ne 0) { Show-CrashLog; Fail "PalmClix.exe --render-snapshots exited with code $Code" }
+& $Venv -B $Checks snapshots $Snapshots
+if ($LASTEXITCODE -ne 0) { Fail "the rendered camera window looks wrong" }
+
+Step "7/7 Demo, licences, README and zip"
+$Demo = "$Synthetic\demo.pcap"
+if ($env:PALMCLIX_DEMO_CAPTURE) {
+  # The owner's opt-in: bundle your own recording as the offline demo.
+  $Demo = $env:PALMCLIX_DEMO_CAPTURE
+  if (-not (Test-Path $Demo -PathType Leaf)) { Fail "PALMCLIX_DEMO_CAPTURE names a missing file: $Demo" }
+  Write-Host "   PALMCLIX_DEMO_CAPTURE is set: bundling $Demo as the offline demo"
+  & $Venv -B $Checks replay-one $Demo (Join-Path $Work "opt-in-demo") $Helper
+  if ($LASTEXITCODE -ne 0) { Fail "the packaged helper could not replay $Demo" }
 }
-Copy-Item "$Here\README-Windows.txt" "$Here\dist\PalmClix\README.txt" -Force
+New-Item -ItemType Directory -Force "$Dist\Demo" | Out-Null
+Copy-Item $Demo "$Dist\Demo\demo_capture.pcap" -Force
+foreach ($Name in @("LICENSES", "NOTICE.md")) {
+  if (-not (Test-Path "$Root\$Name")) { Fail "$Name is missing; the zip must carry the licence texts and notices" }
+  if (Test-Path "$Dist\$Name") { Remove-Item "$Dist\$Name" -Recurse -Force }
+  Copy-Item "$Root\$Name" "$Dist\$Name" -Recurse -Force
+}
+Write-Host "   licence files of the bundled Python, Python packages and PyInstaller (LICENSES\third-party)"
+& $Venv -B $Checks licenses "$Dist\LICENSES\third-party"
+if ($LASTEXITCODE -ne 0) { Fail "could not copy the licence files of the bundled components" }
+Copy-Item "$Here\README-Windows.txt" "$Dist\README.txt" -Force
+Remove-Item $Work -Recurse -Force -ErrorAction SilentlyContinue
 $Zip = "$Root\PalmClix-Windows.zip"
 if (Test-Path $Zip) { Remove-Item $Zip }
-Compress-Archive -Path "$Here\dist\PalmClix" -DestinationPath $Zip
+Compress-Archive -Path $Dist -DestinationPath $Zip
 Write-Host "Built $Zip"

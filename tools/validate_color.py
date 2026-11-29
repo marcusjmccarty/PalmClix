@@ -6,6 +6,7 @@ original Windows DSC BMPs. Does not access USB hardware.
 """
 from __future__ import annotations
 import argparse
+import contextlib
 import json
 import pathlib
 import sys
@@ -44,10 +45,12 @@ def run():
         for label, cap in [('ten', ROOT/'reference_capture.pcap'),
                            ('seven', ROOT/'tests/fixtures/seven_photo_capture.pcap')]:
             dev = RecordedDevice(cap)
-            transfer(dev, 'auto', tmp/label, fmt='none')
-            dev.finished()
+            with contextlib.redirect_stdout(sys.stderr):   # keep stdout for the JSON report
+                transfer(dev, 'auto', tmp/label, source='replay', usb_complete=dev.finished)
         for label, number, basename in REFERENCES:
-            raw = np.array(Image.open(tmp/label/f'PalmClix_{number:02d}.pgm').convert('L'))
+            # 2.0 sessions keep each camera entry exactly as streamed: entries/E00n.bin
+            raw = np.frombuffer((tmp/label/'entries'/f'E{number:03d}.bin').read_bytes(),
+                                dtype=np.uint8).reshape(480, 640)
             oriented = np.ascontiguousarray(raw[::-1])
             rgb = cv2.cvtColor(oriented, cv2.COLOR_BayerGB2RGB_VNG)
             legacy_rgb = cv2.cvtColor(oriented, cv2.COLOR_BayerGB2RGB)

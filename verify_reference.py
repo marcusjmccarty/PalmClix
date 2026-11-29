@@ -20,11 +20,16 @@ for i, filename in refs.items():
     if not filename.exists():
         print(f'Missing {filename}; put reference BMPs in reference_bmps/ to run the check.')
         sys.exit(2)
+    # 2.0 session layout (entries/E00n.bin, raw bytes) or a 1.0 PGM folder
+    entry = pgms/'entries'/f'E{i:03d}.bin'
     source = pgms/f'PalmClix_{i:02d}.pgm'
-    if not source.exists():
-        print('Missing reference_raw; run the --simulate command with --output reference_raw')
+    if entry.exists():
+        mosaic = np.frombuffer(entry.read_bytes(), dtype=np.uint8).reshape(480, 640)
+    elif source.exists():
+        mosaic = np.asarray(Image.open(source).convert('L'))
+    else:
+        print('Missing reference_raw; run palmclix.py --simulate reference_capture.pcap --output reference_raw')
         sys.exit(2)
-    mosaic = np.asarray(Image.open(source).convert('L'))
     decoded = cv2.cvtColor(np.ascontiguousarray(mosaic[::-1,:]), cv2.COLOR_BayerGB2RGB)
     output = np.clip(decoded.astype(np.float32) @ DEFAULT_MATRIX[:3].astype(np.float32) + DEFAULT_MATRIX[3].astype(np.float32),0,255)
     target = np.asarray(Image.open(filename).convert('RGB')).astype(np.float32)

@@ -15,23 +15,58 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - name: Backend copies are in sync
-        run: |
-          diff palmclix.py Sources/PalmClix/Backend/palmclix.py
-          diff decode_palmclix.py Sources/PalmClix/Backend/decode_palmclix.py
+      # No private recordings, photos, symbolic links, unexpected binaries or home-folder
+      # paths; no 2.0-removed parts; consistent version numbers (and tag). Run the same
+      # script locally after `git add`, before pushing.
+      - name: Public repository guards
+        run: bash tools/check_public_repo.sh
       - run: python -m unittest discover -s tests -v
+      - name: Replay the synthetic recordings through the command line
+        run: |
+          python tools/make_synthetic_captures.py "$RUNNER_TEMP/captures"
+          for name in ten seven demo; do
+            session="$RUNNER_TEMP/replay-$name"
+            if ! python palmclix.py --simulate "$RUNNER_TEMP/captures/$name.pcap" --json-progress \
+                 --output "$session" > "$session.log" 2>&1; then
+              cat "$session.log"; echo "::error::Replay of $name.pcap failed"; exit 1
+            fi
+            python - "$RUNNER_TEMP/captures/expected.json" "$name" "$session" <<'EOF'
+          import json, pathlib, sys
+          expected = json.load(open(sys.argv[1]))[sys.argv[2]]
+          session = pathlib.Path(sys.argv[3])
+          manifest = json.loads((session / 'manifest.json').read_text())
+          found = {'entries': len(manifest['entries']), 'photos': len(manifest['photos']),
+                   'skipped': len(manifest['skipped_slots'])}
+          hq = len(list((session / 'photos').glob('P*_hq.png')))
+          hs = len(list((session / 'photos').glob('P*_hs.png')))
+          if (found != expected or hq != expected['photos'] or hs != expected['photos']
+                  or not manifest['complete'] or manifest['decode_failures']):
+              print(f'::error::{sys.argv[2]}.pcap replay: {found}, {hq} HQ and {hs} HS photos, '
+                    f'complete={manifest["complete"]}, decode failures={manifest["decode_failures"]}; '
+                    f'expected {expected}')
+              sys.exit(1)
+          print(f'{sys.argv[2]}.pcap: {found["entries"]} entries, {found["photos"]} photos, '
+                f'{found["skipped"]} skipped slot(s)')
+          EOF
+          done
 
   macos:
     needs: tests
-    runs-on: macos-14
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
+      - name: Toolchain
+        run: |
+          swift --version
+          python3 --version
       - name: Build PalmClix.app
         run: |
           brew list --versions libusb || brew install libusb
@@ -44,6 +79,17 @@ jobs:
           PID=$!
           sleep 8
           kill -0 $PID && echo "PalmClix stayed running" && kill $PID
+      - name: Portability check (moved copy, demo replay, self-test, snapshots)
+        run: tools/check_portable.sh "$PWD/PalmClix.app"
+      - name: Image Process tables, Swift against Python
+        run: |
+          ./PalmClix.app/Contents/MacOS/PalmClixMac --dump-luts > "$RUNNER_TEMP/swift-luts.json"
+          .venv/bin/python decode_palmclix.py --dump-luts > "$RUNNER_TEMP/python-luts.json"
+          if ! .venv/bin/python -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])) != json.load(open(sys.argv[2])))' \
+               "$RUNNER_TEMP/swift-luts.json" "$RUNNER_TEMP/python-luts.json"; then
+            echo "::error::The Swift and Python Image Process tables differ"; exit 1
+          fi
+          echo "The Swift and Python Image Process tables are identical."
       - name: Zip
         run: ditto -c -k --sequesterRsrc --keepParent PalmClix.app PalmClix-macOS.zip
       - uses: actions/upload-artifact@v5
@@ -54,6 +100,7 @@ jobs:
   windows:
     needs: tests
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -75,35 +122,48 @@ jobs:
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
           }
           "@
-          $p = Start-Process "windows\dist\PalmClix\PalmClix.exe" -PassThru
-          Start-Sleep -Seconds 10
-          if ($p.HasExited) { Write-Host "::error::PalmClix.exe exited early with code $($p.ExitCode)"; exit 1 }
-          $p.Refresh(); $h = $p.MainWindowHandle
-          if ($h -eq [IntPtr]::Zero) {
-            $p.Refresh()
-            Write-Host "::error::PalmClix window not found (process main window title: '$($p.MainWindowTitle)')"
-            $crash = Join-Path $env:TEMP "PalmClix-crash.log"
-            if (Test-Path $crash) { Get-Content $crash | ForEach-Object { Write-Host "::error::$_" } }
+          $crash = Join-Path $env:TEMP "PalmClix-crash.log"
+          function Show-CrashLog([string]$level) {
+            if (Test-Path $crash) { Get-Content $crash | ForEach-Object { Write-Host "::${level}::$_" } }
+            else { Write-Host "No crash log at $crash" }
+          }
+          function Fail([string]$message) {
+            Write-Host "::error::$message"
+            if ($p -and -not $p.HasExited) { $p.Refresh(); Write-Host "::error::Main window title: '$($p.MainWindowTitle)'" }
+            Show-CrashLog "error"
+            if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue }
             exit 1
           }
-          [W32]::SetForegroundWindow($h) | Out-Null
-          Start-Sleep -Seconds 1
-          $r = New-Object RECT; [W32]::GetWindowRect($h, [ref]$r) | Out-Null
-          Write-Host "::notice::Window rect: $($r.Left),$($r.Top) - $($r.Right),$($r.Bottom)"
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-          $bmp.Save("windows-screenshot.png")
-          $w = $r.Right - $r.Left; $hgt = $r.Bottom - $r.Top
-          if ($w -lt 500 -or $hgt -lt 440) { Write-Host "::error::Unexpected window size ${w}x${hgt}"; exit 1 }
-          function Px($x, $y) { $c = $bmp.GetPixel($r.Left + $x, $r.Top + $y); "$($c.R),$($c.G),$($c.B)" }
-          $corner = Px 3 3; $body = Px 60 250; $screen = Px 300 50; $mid = Px 269 470
-          Write-Host "::notice::corner=$corner body=$body lcd=$screen bottomEdge=$mid"
-          if ($corner -eq "255,0,254") { Write-Host "::error::Transparency failed: magenta visible at the window corner"; exit 1 }
-          $bc = $bmp.GetPixel($r.Left + 60, $r.Top + 250)
-          if (-not ($bc.B -gt $bc.R -and $bc.B -gt 90)) { Write-Host "::error::Camera body not drawn where expected (got $body)"; exit 1 }
-          Write-Host "::notice::Shape test passed: frameless, transparent corners, camera body visible."
-          Stop-Process -Id $p.Id
+          # The runner stops the step at the first exception ($ErrorActionPreference = 'stop'),
+          # for example GetPixel outside the screen; the catch reports it with the crash log.
+          try {
+            $p = Start-Process "windows\dist\PalmClix\PalmClix.exe" -PassThru
+            Start-Sleep -Seconds 10
+            if ($p.HasExited) { Fail "PalmClix.exe exited early with code $($p.ExitCode)" }
+            $p.Refresh(); $h = $p.MainWindowHandle
+            if ($h -eq [IntPtr]::Zero) { Fail "PalmClix window not found" }
+            [W32]::SetForegroundWindow($h) | Out-Null
+            Start-Sleep -Seconds 1
+            $r = New-Object RECT; [W32]::GetWindowRect($h, [ref]$r) | Out-Null
+            Write-Host "::notice::Window rect: $($r.Left),$($r.Top) - $($r.Right),$($r.Bottom)"
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("windows-screenshot.png")
+            $w = $r.Right - $r.Left; $hgt = $r.Bottom - $r.Top
+            if ($w -lt 500 -or $hgt -lt 440) { Fail "Unexpected window size ${w}x${hgt}" }
+            function Px($x, $y) { $c = $bmp.GetPixel($r.Left + $x, $r.Top + $y); "$($c.R),$($c.G),$($c.B)" }
+            $corner = Px 3 3; $body = Px 60 250; $screen = Px 300 50; $mid = Px 269 470
+            Write-Host "::notice::corner=$corner body=$body lcd=$screen bottomEdge=$mid"
+            if ($corner -eq "255,0,254") { Fail "Transparency failed: magenta visible at the window corner" }
+            $bc = $bmp.GetPixel($r.Left + 60, $r.Top + 250)
+            if (-not ($bc.B -gt $bc.R -and $bc.B -gt 90)) { Fail "Camera body not drawn where expected (got $body)" }
+            Write-Host "::notice::Shape test passed: frameless, transparent corners, camera body visible."
+            if (Test-Path $crash) { Show-CrashLog "warning" }
+            Stop-Process -Id $p.Id
+          } catch {
+            Fail "Launch check threw at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
+          }
       - uses: actions/upload-artifact@v5
         with:
           name: PalmClix-Windows
@@ -117,13 +177,22 @@ jobs:
     if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
     needs: [macos, windows]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
+      - uses: actions/checkout@v5
+      - name: Release version
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name || github.ref_name }}
+        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v5
         with:
           path: artifacts
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.release.tag_name || github.ref_name }}
+          name: PalmClix ${{ steps.version.outputs.version }}
+          body_path: RELEASE_NOTES.md
           files: |
             artifacts/PalmClix-macOS/PalmClix-macOS.zip
             artifacts/PalmClix-Windows/PalmClix-Windows.zip

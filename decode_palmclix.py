@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PalmClix SQ905 offline Bayer decoder.
+"""PalmClix SQ905 offline Bayer decoder and Image Process reference arithmetic.
 
 'dsc-matched' is a learned approximation, NOT a bit-for-bit port of SQDLL.dll.
 It was calibrated from ten matched USB raw frames and Windows DSC bitmap exports,
@@ -7,13 +7,22 @@ with leave-one-photo-out validation (see COLOR_VALIDATION.json).
 
 The 'legacy' decoder reproduces the earlier 0.4 calibration for comparison.
 All operations are offline; neither decoder interacts with the camera.
+
+Release 2.0 adds the per-entry decoders used for download sessions (all SQ905
+still and clip formats, compressed stills via sq905_decompress) and reference
+implementations of the original Image Process brightness/contrast tables.
 """
 import argparse
+import json
+import math
+import struct
 from pathlib import Path
 
 import cv2
 import numpy as np
 from PIL import Image
+
+from sq905_decompress import decompress_still
 
 DEFAULT_MATRIX = np.array([
     [1.53020974, -0.02232883, -0.03983049],
@@ -37,6 +46,10 @@ DSC_MATCHED_COEFFICIENTS = np.array([
     [0.59471555, 37.81088564, 117.10363157],
     [2.97209076, 7.27202760, 5.60694143],
 ], dtype=np.float32)
+
+# Demosaic used for each Image Process quality mode (spec 1.3): High Quality is
+# the 1.0 dsc-matched VNG pipeline, High Speed is bilinear with the same colour.
+QUALITY_DEMOSAIC = {'hq': cv2.COLOR_BayerGB2RGB_VNG, 'hs': cv2.COLOR_BayerGB2RGB}
 
 
 def decode_mosaic(path, *, profile='dsc-matched'):
@@ -94,14 +107,159 @@ def convert_raw(path, profile='dsc-matched'):
     return calibrate(raw, DEFAULT_MATRIX)
 
 
+# ---------------------------------------------------------------------------
+# 2.0 session decoding: camera entry bytes -> oriented mosaic -> RGB "bases".
+# The oriented mosaic is the same layout 1.0 fed to COLOR_BayerGB2RGB(_VNG).
+
+
+def mosaic_from_still(data, width, height, compressed=False):
+    """Bytes of one still exactly as streamed by the camera -> (height, width) mosaic.
+
+    Uncompressed: libgphoto2's sq_preprocess reverses the buffer and then
+    de-mirrors every row for the PockCam model, which amounts to a vertical
+    flip -- the orientation 1.0 used for its PGM files. Compressed (2:1):
+    libgphoto2's reversal + sq_decompress + de-mirroring (sq905_decompress).
+    """
+    data = bytes(data)
+    if compressed:
+        return decompress_still(data, width, height)
+    if len(data) != width * height:
+        raise ValueError(f'{width}x{height} photo must be {width * height} bytes, got {len(data)}')
+    return np.ascontiguousarray(np.frombuffer(data, dtype=np.uint8).reshape(height, width)[::-1, :])
+
+
+def mosaic_from_clip_frame(data, width, height):
+    """One uncompressed clip frame -> mosaic. Clip data is already right side up
+    (libgphoto2 does not reverse it) but is still de-mirrored for the PockCam."""
+    data = bytes(data)
+    if len(data) != width * height:
+        raise ValueError(f'{width}x{height} clip frame must be {width * height} bytes, got {len(data)}')
+    return np.ascontiguousarray(np.frombuffer(data, dtype=np.uint8).reshape(height, width)[:, ::-1])
+
+
+def entry_mosaics(data, *, kind, width, height, compressed=False, frames=1):
+    """All mosaics of one catalog entry ('still' -> 1, 'clip' -> one per frame)."""
+    if kind == 'still':
+        return [mosaic_from_still(data, width, height, compressed)]
+    if kind == 'clip':
+        size = width * height
+        if len(data) != frames * size:
+            raise ValueError(f'Clip of {frames} {width}x{height} frames must be '
+                             f'{frames * size} bytes, got {len(data)}')
+        return [mosaic_from_clip_frame(data[i * size:(i + 1) * size], width, height)
+                for i in range(frames)]
+    raise ValueError(f'Unknown entry kind {kind!r}')
+
+
+def demosaic(mosaic, quality='hq'):
+    """'hq' = VNG (High Quality Mode), 'hs' = bilinear (High Speed Mode)."""
+    if quality not in QUALITY_DEMOSAIC:
+        raise ValueError(f'Unknown quality {quality!r}; expected hq or hs')
+    return cv2.cvtColor(np.ascontiguousarray(mosaic, dtype=np.uint8), QUALITY_DEMOSAIC[quality])
+
+
+def render_base(mosaic, quality='hq'):
+    """Default-settings photo ("base"): demosaic, then the 1.0 dsc-matched colour."""
+    return dsc_matched(demosaic(mosaic, quality))
+
+
+def render_bases(mosaic):
+    """(High Quality base, High Speed base) for one mosaic."""
+    return render_base(mosaic, 'hq'), render_base(mosaic, 'hs')
+
+
+# ---------------------------------------------------------------------------
+# Image Process (MyDSC dialog 3000) reference arithmetic, spec section 1.3.
+# The Swift app implements the same tables; these are the cross-check.
+
+SETTING_RANGE = range(-100, 101)
+LUT_CHECK_VALUES = (-100, -50, -1, 0, 1, 37, 50, 100)
+
+
+def _float32(value):
+    """Round a double to the nearest IEEE single, as SQDLL.dll stores g and f."""
+    return struct.unpack('<f', struct.pack('<f', value))[0]
+
+
+_CONTRAST_STEP = _float32(0.01)
+
+
+def _setting(value, name):
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
+        raise TypeError(f'{name} must be an integer, got {value!r}')
+    value = int(value)
+    if value not in SETTING_RANGE:
+        raise ValueError(f'{name} must be in -100...100, got {value}')
+    return value
+
+
+def brightness_lut(b):
+    """LUT_b[i] = clamp(i + b, 0, 255)."""
+    b = _setting(b, 'brightness')
+    return [min(255, max(0, i + b)) for i in range(256)]
+
+
+def contrast_gain(c):
+    """g = float32(1.0 + c * float32(0.01)), computed in double then rounded."""
+    return _float32(1.0 + _setting(c, 'contrast') * _CONTRAST_STEP)
+
+
+def contrast_lut_for_gain(g):
+    """The contrast table for a float32 gain g (all arithmetic in double)."""
+    if g == 1.0:
+        return list(range(256))
+    if g == 0.0:
+        return [127] * 256
+    if g > 1.0:
+        k = math.trunc((256.0 - 256.0 / g) / 2.0)
+        return [0 if i < k else 255 if i >= 256 - k else min(255, math.trunc((i - k) * g))
+                for i in range(256)]
+    if g > 0.0:
+        f = _float32((256.0 - 256.0 * g) / 2.0)
+        return [min(255, math.trunc(i * g + f)) for i in range(256)]
+    raise ValueError(f'Contrast gain must not be negative, got {g}')
+
+
+def contrast_lut(c):
+    """Contrast table of the original Image Process dialog (c in -100...100)."""
+    return contrast_lut_for_gain(contrast_gain(c))
+
+
+def image_process_lut(b, c):
+    """Final per-byte table T[i] = LUT_c[LUT_b[i]] (brightness first, then contrast)."""
+    lb = brightness_lut(b)
+    lc = contrast_lut(c)
+    return [lc[v] for v in lb]
+
+
+def adjust(rgb, b, c):
+    """Apply the Image Process table to every byte of an 8-bit (RGB) image."""
+    image = np.asarray(rgb)
+    if image.dtype != np.uint8:
+        raise ValueError(f'adjust() needs 8-bit image data, got {image.dtype}')
+    return np.asarray(image_process_lut(b, c), dtype=np.uint8)[image]
+
+
+def lut_dump(values=LUT_CHECK_VALUES):
+    """{"b:c": [256 ints of T]} -- the same shape as the Swift app's --dump-luts."""
+    return {f'{b}:{c}': image_process_lut(b, c) for b in values for c in values}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('raw_folder', type=Path)
+    parser.add_argument('raw_folder', type=Path, nargs='?')
     parser.add_argument('--output', type=Path, default=Path('palmclix_photos'))
     parser.add_argument('--profile', choices=['dsc-matched','legacy'], default='dsc-matched')
     parser.add_argument('--reference', type=Path,
                         help='Legacy mode only: fit an affine matrix to a DSC export of photo 1')
+    parser.add_argument('--dump-luts', action='store_true',
+                        help='Print the reference Image Process tables as JSON and exit')
     args = parser.parse_args(argv)
+    if args.dump_luts:
+        print(json.dumps(lut_dump()))
+        return
+    if args.raw_folder is None:
+        parser.error('raw_folder is required (or use --dump-luts)')
     sources = sorted(args.raw_folder.glob('PalmClix_*.pgm'))
     if not sources:
         parser.error('No PalmClix_*.pgm files found')

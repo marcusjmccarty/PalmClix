@@ -1,23 +1,31 @@
-# Private camera data (photos) - never publish
+# Private camera data - never publish: USB recordings, photos and decoded sessions.
+# No pattern ends in a slash, so a symbolic link of the same name is ignored too
+# (a committed link would store its target, a path on the computer that made it).
 *.pcap
-reference_bmps/
-# Python / build output
-.venv/
-.venv-win/
-__pycache__/
+*.pcapng
+*.bmp
+*.pgm
+reference_bmps
+reference_raw
+palmclix_output
+P[0-9][0-9][0-9]_h[qs].png
+E[0-9][0-9][0-9].bin
+SOURCE_SHA256.txt
+# Python / build output (a virtual environment records its folder's path)
+.venv*
+venv
+__pycache__
 *.pyc
-.build/
-.build-app-dist/
-.build-app-work/
-.swiftpm/
-PalmClix.app/
-windows/dist/
-windows/build/
+.build*
+.swiftpm
+*.app
+dist
+windows/build
 windows/libusb-1.0.dll
 windows/PalmClix.ico
 *.zip
 *.log
 .DS_Store
-.backup/
+.backup
 Debug PalmClix.command
 Rebuild PalmClix.command
