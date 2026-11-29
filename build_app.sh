@@ -39,7 +39,8 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 command -v swift >/dev/null || { echo 'Swift missing: install Xcode Command Line Tools (xcode-select --install)' >&2; exit 1; }
-for notice in NOTICE.md LICENSES/LGPL-2.1.txt LICENSES/OpenCV-demosaicing.txt LICENSES/Apache-2.0.txt; do
+for notice in NOTICE.md LICENSES/LGPL-2.1.txt LICENSES/OpenCV-demosaicing.txt LICENSES/Apache-2.0.txt \
+              LICENSES/Python-incorporated-software.txt; do
   [[ -f "$ROOT/$notice" ]] || { echo "$notice is missing: the app must ship with its third-party notices." >&2; exit 1; }
 done
 command -v brew >/dev/null || { echo 'Homebrew missing: install from https://brew.sh' >&2; exit 1; }

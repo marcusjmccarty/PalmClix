@@ -14,7 +14,8 @@ class NoticeTests(unittest.TestCase):
         for source in SOURCES:
             for name in REFERENCE.findall((ROOT / source).read_text(encoding='utf-8')):
                 referenced.setdefault(name, source)
-        self.assertTrue({'LGPL-2.1.txt', 'OpenCV-demosaicing.txt', 'Apache-2.0.txt'} <= set(referenced))
+        self.assertTrue({'LGPL-2.1.txt', 'OpenCV-demosaicing.txt', 'Apache-2.0.txt',
+                         'Python-incorporated-software.txt'} <= set(referenced))
         for name, source in sorted(referenced.items()):
             with self.subTest(name=name):
                 self.assertTrue((ROOT / 'LICENSES' / name).is_file(), f'{source} refers to LICENSES/{name}')

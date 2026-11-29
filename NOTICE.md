@@ -74,9 +74,15 @@ The USB/photo helper inside both apps (`palmclix_backend`) and the Windows
 interface (`PalmClix.exe`) are packaged with PyInstaller. Together they
 include:
 
-- **Python**: Python Software Foundation License. Python's license page also
-  lists the licenses of the libraries Python itself bundles
-  (https://docs.python.org/3/license.html).
+- **Python**: Python Software Foundation License. Python also contains or
+  links code from other projects, each under its own license, among them
+  OpenSSL (`ssl`, `hashlib`), Expat (XML), libmpdec (`decimal`), libffi
+  (`ctypes`), zlib, bzip2, XZ Utils and Zstandard (compression), HACL* (hash
+  functions), mimalloc, the Mersenne Twister (`random`), SipHash and David
+  Gay's `dtoa.c`. `LICENSES/Python-incorporated-software.txt` holds their
+  notices, mostly from Python's license page
+  (https://docs.python.org/3/license.html), for the Pythons of the published
+  builds: 3.15 on macOS, 3.12 on Windows.
 - **NumPy**: BSD-3-Clause. NumPy's binary packages also bundle libraries such
   as OpenBLAS, each under its own license (https://numpy.org).
 - **Pillow**: MIT-CMU. Its binary packages also bundle image libraries such as
@@ -94,8 +100,10 @@ include:
 
 Each build contains the versions installed on the machine that made it;
 `requirements.txt` gives the minimum versions of the Python packages. Each
-project's own license files name its copyright holders and the libraries it
-bundles.
+build also copies these projects' own license files into the app's
+`LICENSES/third-party` folder. Python's cover only Python itself (on Windows,
+also bzip2, libffi, OpenSSL and Tcl/Tk); the notices of the other code it
+incorporates are in `LICENSES/Python-incorporated-software.txt`.
 
 ## The original PalmClix software
 
