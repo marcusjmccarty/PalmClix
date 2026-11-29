@@ -15,8 +15,16 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MAX_ANNOTATIONS = 10        # GitHub keeps at most 10 error annotations per step
-MAX_TRACE = 6000            # characters of each traceback (its end, where the error is)
+MAX_ANNOTATIONS = 8         # the runner keeps 10 error annotations per step: 8 tests, the
+                            # summary line and, on Windows, the build step's own reason
+MAX_TRACE = 3500            # the runner keeps the first 4096 characters of an annotation;
+                            # the end of a traceback is where the error is
+
+
+def ascii_only(text: str) -> str:
+    """On Windows, CI pipes stdout in the ANSI code page (cp1252), which cannot encode
+    characters such as U+2192: one of them would stop every later annotation."""
+    return text.encode('ascii', 'backslashreplace').decode('ascii')
 
 
 def escape(text: str, *, in_property: bool = False) -> str:
@@ -30,7 +38,8 @@ def escape(text: str, *, in_property: bool = False) -> str:
 def annotations(result: unittest.TestResult) -> list[str]:
     problems = [*result.errors, *result.failures]
     problems += [(test, 'Unexpected success') for test in result.unexpectedSuccesses]
-    lines = [f'::error title={escape(test.id(), in_property=True)}::{escape(trace[-MAX_TRACE:])}'
+    lines = [f'::error title={escape(ascii_only(test.id()), in_property=True)}::'
+             f'{escape(ascii_only(trace)[-MAX_TRACE:])}'
              for test, trace in problems[:MAX_ANNOTATIONS]]
     if len(problems) > MAX_ANNOTATIONS:
         lines.append(f'::error::{len(problems) - MAX_ANNOTATIONS} more failing tests; see the log')

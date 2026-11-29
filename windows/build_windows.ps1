@@ -26,6 +26,26 @@ $Snapshots = "$Here\build\snapshots"
 function Step([string]$Text) { Write-Host ""; Write-Host "== $Text" }
 function Fail([string]$Text) { throw "BUILD FAILED: $Text" }
 
+# Runs a native command, shows its output and, if it fails, puts its last 20 lines in
+# the failure message: CI turns that message into an annotation, which everyone can
+# read, while the log itself needs a signed-in GitHub account.
+function Invoke-Checked([string]$What, [scriptblock]$Command) {
+  $ErrorActionPreference = "Continue"     # merged stderr lines never stop the build
+  $Tail = [System.Collections.Generic.List[string]]::new()
+  $global:LASTEXITCODE = 1                # stays 1 if the command cannot even be started
+  & $Command 2>&1 | ForEach-Object {
+    $Line = "$_"
+    Write-Host $Line
+    $Tail.Add($Line)
+    if ($Tail.Count -gt 20) { $Tail.RemoveAt(0) }
+  }
+  if ($global:LASTEXITCODE -ne 0) {
+    $Text = $Tail -join "`n"
+    if ($Text.Length -gt 3000) { $Text = $Text.Substring($Text.Length - 3000) }
+    Fail "$What (exit code $global:LASTEXITCODE):`n$Text"
+  }
+}
+
 # PalmClix.exe is a windowed program, so '&' would not wait for it: start it and
 # wait at most $GuiTimeout seconds. Its hidden flags write their results to files
 # and never show a dialog, so a run that does not end is a failure as well (an
@@ -55,8 +75,7 @@ if (-not (Test-Path "$Root\.venv-win\Scripts\python.exe")) {
 }
 $Venv = "$Root\.venv-win\Scripts\python.exe"
 & $Venv -m pip install --upgrade pip | Out-Null
-& $Venv -m pip install -r requirements.txt "pyinstaller>=6,<7"
-if ($LASTEXITCODE -ne 0) { Fail "pip install failed" }
+Invoke-Checked "pip install failed" { & $Venv -m pip install -r requirements.txt "pyinstaller>=6,<7" }
 
 Step "2/7 libusb $LibusbVersion"
 $Dll = "$Here\libusb-1.0.dll"
@@ -85,22 +104,24 @@ Step "4/7 Unit tests"
 if ($LASTEXITCODE -ne 0) { Fail "unit tests failed (see the annotations or the log above)" }
 
 Step "5/7 PyInstaller"
-& $Venv -m PyInstaller --noconfirm --clean --distpath "$Here\dist" --workpath "$Here\build" "$Here\PalmClix.spec"
-if ($LASTEXITCODE -ne 0) { Fail "PyInstaller failed" }
+Invoke-Checked "PyInstaller failed" {
+  & $Venv -m PyInstaller --noconfirm --clean --distpath "$Here\dist" --workpath "$Here\build" "$Here\PalmClix.spec"
+}
 foreach ($File in @($Gui, $Helper)) { if (-not (Test-Path $File)) { Fail "$File was not built" } }
 
 Step "6/7 Checks of the packaged app"
 Write-Host "   palmclix_backend.exe --forensics (public catalog)"
-& $Helper --forensics "$Root\tests\fixtures\after_power_loss_catalog.bin" | Out-Null
-if ($LASTEXITCODE -ne 0) { Fail "palmclix_backend.exe --forensics failed" }
+Invoke-Checked "palmclix_backend.exe --forensics failed" {
+  & $Helper --forensics "$Root\tests\fixtures\after_power_loss_catalog.bin"
+}
 
 Write-Host "   synthetic recordings replayed through palmclix_backend.exe"
 if (Test-Path $Synthetic) { Remove-Item $Synthetic -Recurse -Force }
-& $Venv -B "$Root\tools\make_synthetic_captures.py" $Synthetic
-if ($LASTEXITCODE -ne 0) { Fail "tools\make_synthetic_captures.py failed" }
+Invoke-Checked "tools\make_synthetic_captures.py failed" { & $Venv -B "$Root\tools\make_synthetic_captures.py" $Synthetic }
 $Work = Join-Path $env:TEMP ("palmclix-smoke-" + [guid]::NewGuid())
-& $Venv -B $Checks replay $Synthetic $Work $Helper
-if ($LASTEXITCODE -ne 0) { Fail "the packaged helper did not replay the synthetic recordings correctly" }
+Invoke-Checked "the packaged helper did not replay the synthetic recordings correctly" {
+  & $Venv -B $Checks replay $Synthetic $Work $Helper
+}
 
 Write-Host "   PalmClix.exe --self-test (on the replayed demo session)"
 $Report = Join-Path $Work "self-test.txt"
@@ -116,15 +137,13 @@ Write-Host "   PalmClix.exe --dump-luts against decode_palmclix"
 $Luts = Join-Path $Work "luts.json"
 $Code = Invoke-Gui "--dump-luts `"$Luts`""
 if ($Code -ne 0) { Show-CrashLog; Fail "PalmClix.exe --dump-luts exited with code $Code" }
-& $Venv -B $Checks luts $Luts
-if ($LASTEXITCODE -ne 0) { Fail "the Image Process tables of PalmClix.exe differ from decode_palmclix" }
+Invoke-Checked "the Image Process tables of PalmClix.exe differ from decode_palmclix" { & $Venv -B $Checks luts $Luts }
 
 Write-Host "   PalmClix.exe --render-snapshots (windows\build\snapshots)"
 if (Test-Path $Snapshots) { Remove-Item $Snapshots -Recurse -Force }
 $Code = Invoke-Gui "--render-snapshots `"$Snapshots`" --session `"$Work\demo`""
 if ($Code -ne 0) { Show-CrashLog; Fail "PalmClix.exe --render-snapshots exited with code $Code" }
-& $Venv -B $Checks snapshots $Snapshots
-if ($LASTEXITCODE -ne 0) { Fail "the rendered camera window looks wrong" }
+Invoke-Checked "the rendered camera window looks wrong" { & $Venv -B $Checks snapshots $Snapshots }
 
 Step "7/7 Demo, licences, README and zip"
 $Demo = "$Synthetic\demo.pcap"
@@ -133,8 +152,9 @@ if ($env:PALMCLIX_DEMO_CAPTURE) {
   $Demo = $env:PALMCLIX_DEMO_CAPTURE
   if (-not (Test-Path $Demo -PathType Leaf)) { Fail "PALMCLIX_DEMO_CAPTURE names a missing file: $Demo" }
   Write-Host "   PALMCLIX_DEMO_CAPTURE is set: bundling $Demo as the offline demo"
-  & $Venv -B $Checks replay-one $Demo (Join-Path $Work "opt-in-demo") $Helper
-  if ($LASTEXITCODE -ne 0) { Fail "the packaged helper could not replay $Demo" }
+  Invoke-Checked "the packaged helper could not replay $Demo" {
+    & $Venv -B $Checks replay-one $Demo (Join-Path $Work "opt-in-demo") $Helper
+  }
 }
 New-Item -ItemType Directory -Force "$Dist\Demo" | Out-Null
 Copy-Item $Demo "$Dist\Demo\demo_capture.pcap" -Force
@@ -144,8 +164,9 @@ foreach ($Name in @("LICENSES", "NOTICE.md")) {
   Copy-Item "$Root\$Name" "$Dist\$Name" -Recurse -Force
 }
 Write-Host "   licence files of the bundled Python, Python packages and PyInstaller (LICENSES\third-party)"
-& $Venv -B $Checks licenses "$Dist\LICENSES\third-party"
-if ($LASTEXITCODE -ne 0) { Fail "could not copy the licence files of the bundled components" }
+Invoke-Checked "could not copy the licence files of the bundled components" {
+  & $Venv -B $Checks licenses "$Dist\LICENSES\third-party"
+}
 Copy-Item "$Here\README-Windows.txt" "$Dist\README.txt" -Force
 Remove-Item $Work -Recurse -Force -ErrorAction SilentlyContinue
 $Zip = "$Root\PalmClix-Windows.zip"

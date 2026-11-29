@@ -118,9 +118,13 @@ jobs:
           }
           try { windows\build_windows.ps1 }
           catch {
-            Annotate "Windows build" $_.Exception.Message
+            Annotate "Windows build" ($_.Exception.Message + "`n" + $_.ScriptStackTrace)
             $Crash = Join-Path $env:TEMP "PalmClix-crash.log"
-            if (Test-Path $Crash) { Annotate "PalmClix crash log" ((Get-Content $Crash -Tail 60) -join "`n") }
+            # The runner keeps the first 4096 characters of an annotation: send the end of the log.
+            if (Test-Path $Crash) {
+              [string]$Log = Get-Content $Crash -Raw
+              Annotate "PalmClix crash log" $Log.Substring([Math]::Max(0, $Log.Length - 4000))
+            }
             exit 1
           }
       - name: Launch check, screenshot and shape test
@@ -138,10 +142,22 @@ jobs:
           "@
           $crash = Join-Path $env:TEMP "PalmClix-crash.log"
           function Show-CrashLog([string]$level) {
-            if (Test-Path $crash) { Get-Content $crash | ForEach-Object { Write-Host "::${level}::$_" } }
-            else { Write-Host "No crash log at $crash" }
+            if (-not (Test-Path $crash)) { Write-Host "No crash log at $crash"; return }
+            # One annotation: the runner keeps 10 per step and the first 4096 characters of each.
+            [string]$text = Get-Content $crash -Raw
+            $text = $text.Substring([Math]::Max(0, $text.Length - 4000))
+            Write-Host "::${level} title=PalmClix crash log::$($text.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A'))"
           }
           function Fail([string]$message) {
+            if (-not (Test-Path "windows-screenshot.png")) {
+              # What is on the screen (an error box, say) goes into the screenshot artifact.
+              try {
+                $sb = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+                $shot = New-Object System.Drawing.Bitmap $sb.Width, $sb.Height
+                [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($sb.Location, [System.Drawing.Point]::Empty, $sb.Size)
+                $shot.Save("windows-screenshot.png")
+              } catch {}
+            }
             Write-Host "::error::$message"
             if ($p -and -not $p.HasExited) { $p.Refresh(); Write-Host "::error::Main window title: '$($p.MainWindowTitle)'" }
             Show-CrashLog "error"
@@ -183,9 +199,11 @@ jobs:
           name: PalmClix-Windows
           path: PalmClix-Windows.zip
       - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}       # also when the launch check failed
         with:
           name: windows-screenshot
           path: windows-screenshot.png
+          if-no-files-found: ignore
 
   release:
     if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
