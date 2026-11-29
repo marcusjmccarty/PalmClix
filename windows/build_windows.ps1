@@ -79,8 +79,10 @@ Step "3/7 Icon"
 if ($LASTEXITCODE -ne 0) { Fail "could not write PalmClix.ico" }
 
 Step "4/7 Unit tests"
-& $Venv -B -m unittest discover -s tests
-if ($LASTEXITCODE -ne 0) { Fail "unit tests failed (see above)" }
+# tools\run_tests.py runs them like `python -m unittest discover -s tests` and, on
+# GitHub Actions, also reports each failing test as an annotation.
+& $Venv -B "$Root\tools\run_tests.py"
+if ($LASTEXITCODE -ne 0) { Fail "unit tests failed (see the annotations or the log above)" }
 
 Step "5/7 PyInstaller"
 & $Venv -m PyInstaller --noconfirm --clean --distpath "$Here\dist" --workpath "$Here\build" "$Here\PalmClix.spec"
@@ -104,7 +106,11 @@ Write-Host "   PalmClix.exe --self-test (on the replayed demo session)"
 $Report = Join-Path $Work "self-test.txt"
 $Code = Invoke-Gui "--self-test `"$Report`" --session `"$Work\demo`""
 if (Test-Path $Report) { Get-Content $Report | Where-Object { $_ -notmatch "^PASS" } | ForEach-Object { Write-Host "   $_" } }
-if ($Code -ne 0) { Show-CrashLog; Fail "PalmClix.exe --self-test exited with code $Code" }
+if ($Code -ne 0) {
+  Show-CrashLog
+  $Failed = @(if (Test-Path $Report) { Get-Content $Report | Where-Object { $_ -match "^FAIL" } }) -join "; "
+  Fail "PalmClix.exe --self-test exited with code $Code $Failed"
+}
 
 Write-Host "   PalmClix.exe --dump-luts against decode_palmclix"
 $Luts = Join-Path $Work "luts.json"

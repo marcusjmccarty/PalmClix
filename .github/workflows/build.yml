@@ -27,7 +27,10 @@ jobs:
       # script locally after `git add`, before pushing.
       - name: Public repository guards
         run: bash tools/check_public_repo.sh
-      - run: python -m unittest discover -s tests -v
+      # Like `python -m unittest discover -s tests -v`; failing tests also become annotations,
+      # which everyone can read (the log needs a signed-in account).
+      - name: Unit tests
+        run: python tools/run_tests.py -v
       - name: Replay the synthetic recordings through the command line
         run: |
           python tools/make_synthetic_captures.py "$RUNNER_TEMP/captures"
@@ -108,7 +111,18 @@ jobs:
           python-version: "3.12"
       - name: Build PalmClix.exe
         shell: pwsh
-        run: windows\build_windows.ps1
+        run: |
+          # The reason for a failure becomes an annotation, which everyone can read.
+          function Annotate([string]$Title, [string]$Text) {
+            Write-Host "::error title=${Title}::$($Text.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A'))"
+          }
+          try { windows\build_windows.ps1 }
+          catch {
+            Annotate "Windows build" $_.Exception.Message
+            $Crash = Join-Path $env:TEMP "PalmClix-crash.log"
+            if (Test-Path $Crash) { Annotate "PalmClix crash log" ((Get-Content $Crash -Tail 60) -join "`n") }
+            exit 1
+          }
       - name: Launch check, screenshot and shape test
         shell: pwsh
         run: |

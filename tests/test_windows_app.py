@@ -1447,7 +1447,7 @@ class PackagingTests(unittest.TestCase):
         script = (WINDOWS / 'build_windows.ps1').read_text(encoding='utf-8')
         for needle in ('PalmClix-Windows.zip', 'make_synthetic_captures.py', 'build_checks.py', '--self-test',
                        '--dump-luts', '--render-snapshots', 'demo_capture.pcap', 'PALMCLIX_DEMO_CAPTURE',
-                       'LICENSES', 'NOTICE.md', 'README.txt', 'unittest discover',
+                       'LICENSES', 'NOTICE.md', 'README.txt', 'tools\\run_tests.py',
                        '$Checks licenses "$Dist\\LICENSES\\third-party"', 'WaitForExit($GuiTimeout * 1000)'):
             self.assertIn(needle, script)
         self.assertNotIn('-Wait', script)            # a hidden-flag run that never ends must fail the build
