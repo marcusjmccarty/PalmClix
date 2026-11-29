@@ -153,7 +153,9 @@ class RecoveryProbeTests(unittest.TestCase):
             self.assertEqual(result['candidate_path'], 'recovery/EXPERIMENTAL_extra_stream.pgm')
             self.assertEqual(device.sizes, [(32768, 2500)] * 9 + [(12288, 2500)])
             path = pathlib.Path(td)/'recovery/EXPERIMENTAL_extra_stream.pgm'
-            with Image.open(path) as image:
+            # From memory: Pillow memory-maps an opened PGM until the image object is freed,
+            # and Windows cannot delete a mapped file when the temporary folder is removed.
+            with Image.open(io.BytesIO(path.read_bytes())) as image:
                 self.assertEqual(np.asarray(image).shape, (480,640))
 
     def test_probe_discards_duplicate_of_a_session_entry(self):
