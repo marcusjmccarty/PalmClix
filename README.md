@@ -44,7 +44,7 @@ Or remove the download quarantine flag in Terminal:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/PalmClix.app
-xattr -dr com.apple.quarantine ~/Downloads/PalmClix-2.0.1   # the unzipped source folder
+xattr -dr com.apple.quarantine ~/Downloads/PalmClix-2.0.2   # the unzipped source folder
 ```
 
 On macOS 14 and earlier you can instead right-click the item and choose **Open**. macOS 15 removed that shortcut.
@@ -146,7 +146,7 @@ After a power loss, the camera catalog showed eight occupied slots: an unexplain
 open PalmClix.app
 ```
 
-`build_app.sh` packages the USB/photo helper with its own Python and libusb, generates synthetic camera recordings with `tools/make_synthetic_captures.py` and replays them through the packaged helper, bundles the synthetic offline demo, refuses to finish if any bundled binary links to a library outside the app, and applies an ad-hoc signature (not Apple notarization). It also writes `dist/PalmClix-2.0.1-macOS-arm64.zip`. Afterwards, run `tools/check_portable.sh` to test a moved copy of the finished app: signature, demo replay, self-test and interface rendering. The app runs on the macOS version it was built on and later.
+`build_app.sh` packages the USB/photo helper with its own Python and libusb, generates synthetic camera recordings with `tools/make_synthetic_captures.py` and replays them through the packaged helper, bundles the synthetic offline demo, refuses to finish if any bundled binary links to a library outside the app, and applies an ad-hoc signature (not Apple notarization). It also writes `dist/PalmClix-2.0.2-macOS-arm64.zip`. Afterwards, run `tools/check_portable.sh` to test a moved copy of the finished app: signature, demo replay, self-test and interface rendering. The app runs on the macOS version it was built on and later.
 
 To bundle a USB recording of your own as the offline demo instead, run `PALMCLIX_DEMO_CAPTURE=/path/to/recording.pcap ./build_app.sh`. The app then contains that recording's photos, so think twice before sharing it.
 

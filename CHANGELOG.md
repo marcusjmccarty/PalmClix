@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.2 — Python's license notices
+- `LICENSES/Python-incorporated-software.txt` is new and ships with both apps. Python contains or links code from other projects, among them OpenSSL, Expat, libmpdec, libffi, zlib, mimalloc, HACL* and Zstandard. The file reproduces their notices, mostly from Python's license page, for the Pythons of the published builds: 3.15 in the macOS app and 3.12 in the Windows app. `NOTICE.md` points to it.
+- `tools/collect_licenses.py --python-notices` checks that the file covers the Python a build bundles, and both builds run it. In CI a build stops when the file has no part for its Python's minor version. A different bugfix release of a covered version, or any build outside CI, only warns.
+- The photo and USB code is unchanged from 2.0.1.
+
 ## 2.0.1 — Without OpenCV
 - Photos are demosaiced by `bayer_demosaic.py`, a NumPy translation of the OpenCV code that 2.0.0 used (VNG for High Quality, bilinear for High Speed). Its output is byte-identical to OpenCV's: `tests/test_bayer_demosaic.py` compares it with recorded OpenCV 5.0 results, and replays of the private XP recordings give the same photos as 2.0.0.
 - Both apps no longer bundle OpenCV, so neither carries FFmpeg any more (a GPL build on macOS, an LGPL build on Windows), and both downloads are smaller. `build_app.sh` stops if the helper ever bundles OpenCV or FFmpeg files again.

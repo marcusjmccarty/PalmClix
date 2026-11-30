@@ -28,8 +28,8 @@ if [[ -n "$DEMO_CHOICE" ]]; then
 fi
 cd "$(dirname "$0")"
 ROOT="$PWD"
-VERSION="2.0.1"
-BUILD_NUMBER="2001"
+VERSION="2.0.2"
+BUILD_NUMBER="2002"
 # The oldest macOS the app declares (LSMinimumSystemVersion): the system the
 # release is built and tested on, raised below to whatever the bundled binaries need.
 RELEASE_MIN_MACOS="15.0"

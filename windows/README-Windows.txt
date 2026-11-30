@@ -1,4 +1,4 @@
-PalmClix for Windows 2.0.1
+PalmClix for Windows 2.0.2
 ==========================
 
 The original PalmClix keychain camera software (MyDSC, 2002), rebuilt for

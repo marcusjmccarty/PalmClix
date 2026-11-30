@@ -82,7 +82,11 @@ include:
   Gay's `dtoa.c`. `LICENSES/Python-incorporated-software.txt` holds their
   notices, mostly from Python's license page
   (https://docs.python.org/3/license.html), for the Pythons of the published
-  builds: 3.15 on macOS, 3.12 on Windows.
+  builds: 3.15 on macOS, 3.12 on Windows. The exceptions are bzip2 and XZ
+  Utils. On Windows, bzip2's license is in Python's own LICENSE.txt; on
+  macOS, Python uses the system's bzip2, which the app does not include. XZ
+  Utils' liblzma needs no notice: it is in the public domain in the xz 5.2
+  of Python's Windows build and under 0BSD in the newer xz on macOS.
 - **NumPy**: BSD-3-Clause. NumPy's binary packages also bundle libraries such
   as OpenBLAS, each under its own license (https://numpy.org).
 - **Pillow**: MIT-CMU. Its binary packages also bundle image libraries such as
@@ -103,7 +107,8 @@ Each build contains the versions installed on the machine that made it;
 build also copies these projects' own license files into the app's
 `LICENSES/third-party` folder. Python's cover only Python itself (on Windows,
 also bzip2, libffi, OpenSSL and Tcl/Tk); the notices of the other code it
-incorporates are in `LICENSES/Python-incorporated-software.txt`.
+incorporates are in `LICENSES/Python-incorporated-software.txt`, except for
+XZ Utils, which needs none.
 
 ## The original PalmClix software
 
