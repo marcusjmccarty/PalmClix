@@ -17,8 +17,9 @@
     python build_checks.py licenses DIR
         The licence files of what PyInstaller bundles into the zip, as the Mac
         build collects them (tools/collect_licenses.py: every package in
-        requirements.txt, PyInstaller for its bootloader, Python's LICENSE.txt),
-        plus Tcl/Tk's, which only the Windows app bundles (tkinter).
+        requirements.txt, PyInstaller for its bootloader, Python's LICENSE.txt,
+        and a part of LICENSES/Python-incorporated-software.txt for this
+        Python), plus Tcl/Tk's, which only the Windows app bundles (tkinter).
 
 Exit code 0 when every check passes. No USB device is ever opened.
 """
@@ -163,7 +164,8 @@ def tcl_tk_licenses():
 
 def command_licenses(folder, names=()):
     """tools/collect_licenses.py, as the Mac build runs it (requirements.txt, PyInstaller
-    and Python's LICENSE.txt, each in <Name>-<version>/), then the Tcl/Tk licence."""
+    and Python's LICENSE.txt, each in <Name>-<version>/, and the notices of the code in
+    this Python), then the Tcl/Tk licence."""
     from importlib import metadata
 
     sys.path.insert(0, str(ROOT / "tools"))
@@ -176,7 +178,8 @@ def command_licenses(folder, names=()):
     except metadata.PackageNotFoundError:
         print("--   PyInstaller is not installed here, so nothing was built with it")
     try:
-        collect_licenses.main([str(folder), "-r", str(ROOT / "requirements.txt"), *names])
+        collect_licenses.main([str(folder), "-r", str(ROOT / "requirements.txt"), "--python-notices",
+                               str(ROOT / "LICENSES" / "Python-incorporated-software.txt"), *names])
     except SystemExit as exc:
         if exc.code not in (None, 0):
             raise CheckFailed(str(exc.code)) from None

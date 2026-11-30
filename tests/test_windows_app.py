@@ -892,6 +892,7 @@ class BuildCheckTests(unittest.TestCase):
                 self.assertEqual(build_checks.main(['replay', str(folder), str(folder / 'again'), *helper]), 1)
             self.assertIn('expected (9, 11, 0)', err.getvalue())
 
+    @mock.patch.dict(os.environ, {'CI': ''})     # not a build: the tests' own Python must not stop it
     def test_licence_files_of_the_bundled_components(self):
         # build_windows.ps1 step 7: what the zip carries in LICENSES\third-party (the Mac build's
         # tools/collect_licenses.py, plus Tcl/Tk for tkinter).
@@ -913,6 +914,7 @@ class BuildCheckTests(unittest.TestCase):
             version = '.'.join(map(str, sys.version_info[:3]))
             self.assertTrue((out / f'Python-{version}' / 'LICENSE.txt').is_file())
             self.assertIn(f'OK   licence files in {out}', printed.getvalue())
+            self.assertIn('Python-incorporated-software.txt', printed.getvalue())   # checked for this Python
 
             terms = folder / 'Python' / 'tcl' / 'tk8.6' / 'license.terms'      # where an installation keeps them
             terms.parent.mkdir(parents=True)

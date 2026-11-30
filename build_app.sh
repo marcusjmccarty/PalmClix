@@ -198,9 +198,11 @@ cp "$ROOT/NOTICE.md" "$APP/Contents/Resources/NOTICE.md"
 cp -R "$ROOT/LICENSES" "$APP/Contents/Resources/LICENSES"
 # The bundled Python runtime's and packages' own licence files (their licences ask
 # binary copies to carry them; PyInstaller does not copy them), and libusb's version.
+# LICENSES/Python-incorporated-software.txt must have a part for the bundled Python's
+# minor version: without one a CI build stops here (other builds only warn).
 echo '  licence files of the bundled Python runtime and packages (LICENSES/third-party):'
 .venv/bin/python -B "$ROOT/tools/collect_licenses.py" "$APP/Contents/Resources/LICENSES/third-party" \
-  -r "$ROOT/requirements.txt" pyinstaller
+  -r "$ROOT/requirements.txt" --python-notices "$ROOT/LICENSES/Python-incorporated-software.txt" pyinstaller
 cat > "$APP/Contents/Resources/LICENSES/libusb-version.txt" <<LIBUSB_NOTE
 libusb $LIBUSB_VERSION
 

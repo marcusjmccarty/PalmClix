@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Copy the licence files of the bundled Python runtime and packages into a folder.
 
-    python tools/collect_licenses.py OUTDIR [-r requirements.txt] [NAME ...]
+    python tools/collect_licenses.py OUTDIR [-r requirements.txt] [--python-notices FILE] [NAME ...]
 
 PyInstaller bundles Python and the packages the USB/photo helper imports, but
 not their licence files, while their licences (BSD-3-Clause, MIT-CMU,
@@ -12,6 +12,13 @@ from its .dist-info folder (the licenses/ level dropped) or, when that holds
 none, from the package itself. Python's own LICENSE.txt goes to
 OUTDIR/Python-<version>/. It fails when a distribution is not installed or
 ships no licence file, so a build never goes out without them.
+
+--python-notices FILE (LICENSES/Python-incorporated-software.txt) also checks
+that FILE has a part for this Python: the notices of the code Python
+incorporates, from Doc/license.rst at the CPython release tag the part names.
+A part from another release of the same minor version gives a warning. When
+no part covers the minor version, which may incorporate other code, a CI build
+(CI is set: the builds that are published) stops and any other build warns.
 """
 import argparse
 import os
@@ -23,6 +30,7 @@ from importlib import metadata
 
 LICENSE_FILE = re.compile(r'^(licen[cs]e|copying|notice|authors)([._-].*)?$', re.IGNORECASE)
 REQUIREMENT = re.compile(r'\s*([A-Za-z0-9][A-Za-z0-9._-]*)')
+NOTICE_TAG = re.compile(r"CPython's v(\d+)\.(\d+)\.(\d+) tag")
 
 
 def requirement_names(path):
@@ -72,6 +80,63 @@ def python_license():
     raise SystemExit(f"Python's LICENSE.txt was not found under {sys.base_prefix}.")
 
 
+def python_notice_tags(text):
+    """The CPython release tags, as (major, minor, micro), that the parts of a notices file
+    name as the source of their Doc/license.rst section."""
+    return [tuple(int(number) for number in match.groups()) for match in NOTICE_TAG.finditer(text)]
+
+
+def python_notices_status(version, text):
+    """('same', tag) when a part of the notices comes from release `version` (major, minor,
+    micro), ('other release', tag) when one comes from another release of its minor
+    version, ('missing', None) when no part covers that minor version."""
+    version = tuple(version[:3])
+    tags = python_notice_tags(text)
+    if version in tags:
+        return 'same', version
+    return next((('other release', tag) for tag in tags if tag[:2] == version[:2]), ('missing', None))
+
+
+def dotted(numbers):
+    return '.'.join(str(number) for number in numbers)
+
+
+def report(level, message):
+    """A warning or an error; on GitHub Actions an annotation, which everyone can read
+    (the log needs a signed-in account)."""
+    if os.environ.get('GITHUB_ACTIONS') == 'true':
+        print(f'::{level} title=Python notices::{message}', flush=True)
+    else:
+        print(f'  {level.capitalize()}: {message}', flush=True)
+
+
+def check_python_notices(path, version):
+    """Report on the part of the notices file for the bundled Python `version`, and stop
+    a CI build (SystemExit) when no part covers its minor version."""
+    path = pathlib.Path(path)
+    if not path.is_file():
+        raise SystemExit(f'{path} is missing: the apps must ship the notices of the code Python incorporates.')
+    text = path.read_text(encoding='utf-8')
+    status, tag = python_notices_status(version, text)
+    bundled = dotted(version[:3])
+    if status == 'same':
+        print(f'  {path.name}: the notices of Python {bundled}')
+    elif status == 'other release':
+        report('warning', f'{path.name} has the notices of Python {dotted(tag[:2])} from the v{dotted(tag)} tag, '
+                          f'and this build bundles Python {bundled}: update that part if the section of '
+                          f'Doc/license.rst differs at the v{bundled} tag.')
+    else:
+        held = ' and '.join(dotted(tag) for tag in python_notice_tags(text))
+        message = (f'{path.name} has no notices for Python {dotted(version[:2])}, and this build bundles Python '
+                   f'{bundled}' + (f' (the file has those of {held})' if held else '') + '. Add the section '
+                   f'"Licenses and Acknowledgements for Incorporated Software" of Doc/license.rst at CPython\'s '
+                   f'v{bundled} tag as a new part, or build with a Python it covers.')
+        if os.environ.get('CI'):
+            report('error', message)
+            raise SystemExit(message)
+        report('warning', message + ' A CI build stops here.')
+
+
 def copy(source, destination):
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, destination)
@@ -84,6 +149,9 @@ def main(argv=None):
     parser.add_argument('names', nargs='*', metavar='NAME', help='installed distribution names')
     parser.add_argument('-r', '--requirements', type=pathlib.Path, action='append', default=[],
                         help='also take the distribution names from this requirements file')
+    parser.add_argument('--python-notices', type=pathlib.Path, metavar='FILE',
+                        help='check that FILE (LICENSES/Python-incorporated-software.txt) has the notices of '
+                             "this Python's incorporated code; in CI a minor version without them stops the build")
     args = parser.parse_intermixed_args(argv)   # names may come after -r on every Python 3
     names = []
     for path in args.requirements:
@@ -105,6 +173,8 @@ def main(argv=None):
     version = '.'.join(str(part) for part in sys.version_info[:3])
     copy(python_license(), args.outdir / f'Python-{version}' / 'LICENSE.txt')
     print(f'  Python-{version}: LICENSE.txt')
+    if args.python_notices:
+        check_python_notices(args.python_notices, sys.version_info[:3])
     return 0
 
 

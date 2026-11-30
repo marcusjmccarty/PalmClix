@@ -4,13 +4,14 @@ code from other projects, which it uses under their own licenses. Python's
 documentation lists them in the section "Licenses and Acknowledgements for
 Incorporated Software" of its "History and License" page
 (https://docs.python.org/3/license.html). Parts 1 and 2 reproduce that
-section as plain text for the two Pythons of the published builds, from
-Doc/license.rst at their CPython release tags:
+section as plain text for the Python versions of the published builds, each
+from Doc/license.rst at the CPython release tag it names:
 
-  Part 1  Python 3.15.2, in the macOS app: Homebrew's python3 on the GitHub
-          Actions macos-15 runner, where CI builds the app.
-  Part 2  Python 3.12.10, in the Windows app: the python.org build that
-          actions/setup-python installs for Python 3.12.
+  Part 1  Python 3.15 (the section as of 3.15.2), in the macOS app: Homebrew's
+          python3 on the GitHub Actions macos-15 runner, where CI builds the
+          app.
+  Part 2  Python 3.12 (the section as of 3.12.10), in the Windows app: the
+          python.org build that actions/setup-python installs for Python 3.12.
 
 Part 3 adds two notices that the section leaves out: HACL*, whose code gives
 Python its built-in hash functions in both apps, and the Zstandard library,
@@ -24,7 +25,7 @@ with another Python contains that version's incorporated software, which the
 license page of its documentation lists.
 
 ================================================================================
-Part 1. Python 3.15.2, in the macOS app
+Part 1. Python 3.15, in the macOS app
 From Doc/license.rst at CPython's v3.15.2 tag:
 https://github.com/python/cpython/blob/v3.15.2/Doc/license.rst
 ================================================================================
@@ -1019,7 +1020,7 @@ files are distributed under the Unicode License (https://www.unicode.org/license
 
 
 ================================================================================
-Part 2. Python 3.12.10, in the Windows app
+Part 2. Python 3.12, in the Windows app
 From Doc/license.rst at CPython's v3.12.10 tag:
 https://github.com/python/cpython/blob/v3.12.10/Doc/license.rst
 ================================================================================

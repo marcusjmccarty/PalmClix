@@ -164,7 +164,7 @@ foreach ($Name in @("LICENSES", "NOTICE.md")) {
   Copy-Item "$Root\$Name" "$Dist\$Name" -Recurse -Force
 }
 Write-Host "   licence files of the bundled Python, Python packages and PyInstaller (LICENSES\third-party)"
-Invoke-Checked "could not copy the licence files of the bundled components" {
+Invoke-Checked "the licence files or notices of the bundled components are incomplete" {
   & $Venv -B $Checks licenses "$Dist\LICENSES\third-party"
 }
 Copy-Item "$Here\README-Windows.txt" "$Dist\README.txt" -Force
